@@ -1,0 +1,44 @@
+"""LaserScan math isolated from ROS so invalid-range handling can be tested."""
+
+import math
+
+import numpy as np
+
+
+def scan_points(ranges, angle_min, angle_increment, range_min, range_max, laser_in_base):
+    values = (
+        angle_min,
+        angle_increment,
+        range_min,
+        range_max,
+        laser_in_base.x,
+        laser_in_base.y,
+        laser_in_base.theta,
+    )
+    if (
+        not all(math.isfinite(v) for v in values)
+        or range_min < 0
+        or range_max <= range_min
+        or abs(angle_increment) < 1e-8
+        or len(ranges) < 30
+        or abs(angle_increment) * len(ranges) < 2 * math.pi - 0.2
+    ):
+        return (), False
+    ranges = np.asarray(ranges, float)
+    finite_hits = np.isfinite(ranges) & (ranges >= range_min) & (ranges <= range_max)
+    usable = finite_hits | np.isposinf(ranges)
+    # Any unmeasurably close return is a stop; scattered dropouts are tolerated.
+    if (
+        np.isneginf(ranges).any()
+        or np.mean(usable) < 0.9
+        or np.any(np.isfinite(ranges) & (ranges < range_min))
+    ):
+        return (), False
+    angles = angle_min + np.arange(len(ranges)) * angle_increment + laser_in_base.theta
+    xy = np.column_stack(
+        [
+            ranges[finite_hits] * np.cos(angles[finite_hits]) + laser_in_base.x,
+            ranges[finite_hits] * np.sin(angles[finite_hits]) + laser_in_base.y,
+        ]
+    )
+    return tuple(map(tuple, xy)), True

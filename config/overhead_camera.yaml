@@ -1,0 +1,13 @@
+# Settings for the overhead USB camera viewing the field,connected to the workstation.
+  ros__parameters:
+    video_device: /dev/video0
+    framerate: 20.0
+    io_method: mmap
+    frame_id: overhead_camera
+    pixel_format: mjpeg2rgb
+    image_width: 640
+    image_height: 480
+    camera_name: overhead
+    autofocus: false
+    autoexposure: true
+    auto_white_balance: true

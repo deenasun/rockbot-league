@@ -1,0 +1,63 @@
+import time
+
+from rockbot_interfaces.msg import GameState, TimedTrajectory
+from std_msgs.msg import String
+
+from rockbot.control import fresh
+from rockbot.planning import GeometricPlanner
+
+from .common import ConfiguredNode, run
+from .conversions import plan_to_msg, state_from_msg
+
+
+class PlannerNode(ConfiguredNode):
+    def __init__(self):
+        super().__init__("planner")
+        kind = self.declare_parameter("planner_kind", "geometric").value
+        checkpoint = self.declare_parameter("checkpoint", "").value
+        steps = self.declare_parameter("flow_steps", 10).value
+        if kind == "flow":
+            import torch
+
+            from rockbot.learning.flow import FlowPlanner
+
+            torch.set_num_threads(1)
+            self.planner = FlowPlanner(
+                checkpoint, self.limits, steps, ball_radius=self.cfg["ball"]["radius"]
+            )
+        elif kind == "geometric":
+            self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])
+        else:
+            raise ValueError("planner_kind must be geometric or flow")
+        self.state = None
+        self.pub = self.create_publisher(TimedTrajectory, "trajectory", 1)
+        self.status = self.create_publisher(String, "planner_status", 1)
+        self.create_subscription(GameState, "state", self.on_state, 1)
+        self.create_timer(0.2, self.tick)
+
+    def on_state(self, msg):
+        self.state = state_from_msg(msg)
+
+    def tick(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        s = self.state
+        if s is None or not s.valid or not fresh(s.stamp, now, self.limits.state_timeout):
+            self.status.publish(String(data="waiting for fresh valid state"))
+            return
+        start = time.perf_counter()
+        try:
+            plan = self.planner.plan(s)
+            elapsed = time.perf_counter() - start
+            self.pub.publish(plan_to_msg(plan))
+            rejection = getattr(self.planner, "last_rejection", "")
+            self.status.publish(
+                String(data=f"{plan.planner}; {elapsed * 1000:.1f} ms; {rejection}")
+            )
+            if elapsed > 0.2:
+                self.get_logger().warning("planner exceeded 200 ms budget")
+        except (ValueError, RuntimeError) as exc:
+            self.status.publish(String(data=f"planning failed: {exc}"))
+
+
+def main(args=None):
+    run(PlannerNode, args)
