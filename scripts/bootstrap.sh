@@ -26,8 +26,19 @@ else
   "$interpreter" -m venv .venv
 fi
 touch .venv/COLCON_IGNORE
+# Ubuntu 22.04 ships pip 22.0, which cannot do an editable install of a project that only has a pyproject.toml.
+# Adding a setup.py works around that, but it switches pip to the old `setup.py develop` route, which on Ubuntu
+# puts the rockbot command in .venv/local/bin. Upgrading pip and setuptools in the venv first avoids both problems.
+.venv/bin/python -m pip install --no-cache-dir --upgrade pip 'setuptools>=68,<80' wheel
 .venv/bin/python -m pip install --no-cache-dir -e "$extras"
 if [[ "${1:-local}" == lab ]]; then
   .venv/bin/python -c 'import rclpy, cv_bridge, tf2_ros; print("Lab ROS imports OK")'
+fi
+if [[ ! -x .venv/bin/rockbot ]]; then
+  echo 'pip installed the package but did not put the rockbot command in .venv/bin.' >&2
+  echo 'Which pip ran, and where it put the files:' >&2
+  .venv/bin/python -m pip --version >&2
+  .venv/bin/python -m pip show -f rockbot-league | grep -E '^Location|bin/' >&2 || true
+  exit 1
 fi
 .venv/bin/rockbot doctor
