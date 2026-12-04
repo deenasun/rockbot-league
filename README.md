@@ -4,7 +4,7 @@ turtlebot3 burger pushes a foam ball into a 40 cm goal (2 m x 1.5 m field, walls
 
 ![system design](docs/system_design.svg)
 
-(`docs/system_design.excalidraw` opens in excalidraw)
+(`docs/system_design.excalidraw` opens in excalidraw). simpler one-idea versions in `docs/diagrams/`: sim and ros 2, data collection, model, sim to real
 
 ## setup
 
