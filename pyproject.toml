@@ -1,0 +1,27 @@
+[project]
+name = "rockbot"
+version = "0.1.0"
+description = "Rockbot League: a TurtleBot ball-pushing sim, rollouts and a flow-matching planner"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "imageio>=2.37",
+    "imageio-ffmpeg>=0.6",
+    "matplotlib>=3.10",
+    "mujoco>=3.3",
+    "numpy>=2.0",
+    "opencv-python>=4.10",
+    "pillow>=11.0",
+    "pytest>=8.0",
+    "pyyaml>=6.0",
+    "torch>=2.6",
+    "tyro>=0.9",
+    "zarr>=3.1",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["rockbot*"]

@@ -1,0 +1,12 @@
+name: kickoff
+description: Ball in the center third, robot behind it on its own side, heading roughly at the goal.
+ball:
+  x: [-0.33, 0.33]
+  y: [-0.35, 0.35]
+robot:
+  near: ball
+  along: goal_to_ball
+  distance: [0.30, 0.55]
+  spread: [-30, 30]
+  face: goal
+  noise: [-20, 20]

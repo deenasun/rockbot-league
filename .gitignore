@@ -23,3 +23,8 @@ Thumbs.db
 .venv/
 venv/
 env/
+# generated locally: rollouts, datasets, training runs, app builds
+/data/
+/runs/
+/viewer/.build/
+/viewer/build/
