@@ -41,5 +41,5 @@ def limits_from_config(cfg):
     return Limits(
         field_width=cfg["field"]["width"],
         field_height=cfg["field"]["height"],
-        **cfg.get("limits", {}),
+        **{**cfg.get("limits", {}), "ball_radius": cfg["ball"]["radius"]},
     )

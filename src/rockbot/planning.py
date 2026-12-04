@@ -5,11 +5,12 @@ import math
 import numpy as np
 
 from .geometry import integrate, wrap
+from .motion.diff_drive import saturate
 from .types import Pose2D, Trajectory
 
 
 class GeometricPlanner:
-    def __init__(self, limits, staging_distance=0.28, ball_clearance=0.23, ball_radius=0.035):
+    def __init__(self, limits, staging_distance=0.28, ball_clearance=0.23, ball_radius=0.05):
         self.limits = limits
         self.staging_distance = staging_distance
         self.ball_clearance = ball_clearance
@@ -42,7 +43,7 @@ class GeometricPlanner:
             return self._hold(state, "at_goal")
         u = delta / distance
         behind = ball - self.staging_distance * u
-        if not self.limits.contains(Pose2D(*behind, 0)):
+        if not self.limits.contains(Pose2D(*behind, 0), state.goal):
             return self._hold(state, "staging_outside_field")
         p = state.robot
         poses = []
@@ -85,7 +86,9 @@ class GeometricPlanner:
                             else -self.staging_distance
                         )
                         candidates = [ball + sign * 0.4 * side + route_x * u for sign in (-1, 1)]
-                        candidates = [c for c in candidates if self.limits.contains(Pose2D(*c, 0))]
+                        candidates = [
+                            c for c in candidates if self.limits.contains(Pose2D(*c, 0), state.goal)
+                        ]
                         if not candidates:
                             return self._hold(state, "no_staging_route")
                         target = min(candidates, key=lambda c: np.linalg.norm(c - xy))
@@ -99,12 +102,12 @@ class GeometricPlanner:
             linear = min(self.limits.max_linear, np.linalg.norm(vector) / 0.25)
             if abs(error) > 0.12 or phase == "align":
                 linear = 0.0
+            linear, angular = saturate(linear, angular, self.limits)
             candidate = integrate(p, linear, angular, 0.25)
-            if not self.limits.contains(candidate):
+            if not self.limits.contains(candidate, state.goal):
                 candidate = p
-            if (
-                phase != "push"
-                and math.hypot(candidate.x - ball[0], candidate.y - ball[1]) < self.ball_clearance
+            if phase != "push" and math.hypot(candidate.x - ball[0], candidate.y - ball[1]) < min(
+                self.ball_clearance, math.hypot(p.x - ball[0], p.y - ball[1]) - 1e-6
             ):
                 candidate = p
             poses.append(candidate)

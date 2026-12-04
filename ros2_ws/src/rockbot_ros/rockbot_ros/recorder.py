@@ -14,11 +14,27 @@ from .common import ConfiguredNode, run
 from .conversions import state_from_msg
 
 
+def demonstration_source(source, enable_motion, planner_kind):
+    """Who drives the recorded attempts: the planner when motion is enabled, else a person."""
+    if source == "auto":
+        source = planner_kind if enable_motion else "teleop"
+    if source not in ("teleop", "geometric", "flow"):
+        raise ValueError("demonstration_source must be auto, teleop, geometric or flow")
+    if enable_motion and source != planner_kind:
+        raise ValueError(f"the {planner_kind} planner drives when motion is enabled, not {source}")
+    return source
+
+
 class RecorderNode(ConfiguredNode):
     def __init__(self):
         super().__init__("recorder")
         self.output = Path(self.declare_parameter("output_dir", "data/episodes").value).expanduser()
         self.robot_name = self.declare_parameter("robot_name", "unassigned").value
+        self.source = demonstration_source(
+            self.declare_parameter("demonstration_source", "auto").value,
+            self.declare_parameter("enable_motion", False).value,
+            self.declare_parameter("planner_kind", "geometric").value,
+        )
         self.state, self.command, self.command_stamp = None, Command(), None
         self.writer = None
         self.capture = None
@@ -54,6 +70,7 @@ class RecorderNode(ConfiguredNode):
             {
                 "robot_name": self.robot_name,
                 "synthetic": False,
+                "demonstration_source": self.source,
                 "field_width": self.limits.field_width,
                 "field_height": self.limits.field_height,
                 "config": self.cfg,

@@ -13,7 +13,6 @@ from .geometry import (
     marker_pose,
     project_points,
 )
-from .types import Pose2D, State
 
 
 @dataclass(frozen=True)
@@ -72,25 +71,41 @@ def color_blobs(image, color):
 
 
 class Tracker:
+    """Camera observations with cached calibration and bounded sensor fusion.
+
+    update consumes image exposure time; predict consumes estimate time. reset is
+    required after moving the camera or goal. Sensor updates use body-frame m/s
+    and rad/s, not an odometry position in an unrelated coordinate frame.
+    """
+
     def __init__(self, config):
+        from .config import limits_from_config
+        from .estimation import Estimator
+
         self.cfg = config
         dictionary = getattr(cv2.aruco, config["tags"]["dictionary"])
         self.detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(dictionary))
-        self.previous = None
+        self.estimator = Estimator(limits_from_config(config), config["field"]["frame"])
+        self.reset()
+
+    def reset(self):
+        self.h = self.camera = self.goal = None
         self.latest_stamp = -math.inf
+        self.estimator.reset()
 
     def invalid(self, stamp, reason):
-        self.previous = None
-        return State(
-            stamp,
-            Pose2D(0, 0, 0),
-            (0, 0),
-            (0, 0),
-            ((0, 0), (0, 0)),
-            False,
-            reason,
-            self.cfg["field"]["frame"],
-        )
+        from dataclasses import replace
+
+        return replace(self.estimator.predict(stamp), valid=False, reason=reason)
+
+    def predict(self, stamp):
+        return self.estimator.predict(stamp)
+
+    def update_odometry(self, stamp, linear, angular):
+        return self.estimator.update_odometry(stamp, linear, angular)
+
+    def update_imu(self, stamp, angular):
+        return self.estimator.update_imu(stamp, angular)
 
     def update(self, image, stamp):
         cfg = self.cfg
@@ -104,60 +119,73 @@ class Tracker:
         if tuple(image.shape[1::-1]) != tuple(cfg["camera"]["image_size"]):
             return self.invalid(stamp, "image resolution differs from calibration")
         k = np.asarray(cfg["camera"]["matrix"], dtype=float)
-        image = cv2.undistort(image, k, np.asarray(cfg["camera"]["distortion"], float))
-        corners, ids, _ = self.detector.detectMarkers(image)
-        detected = (
-            {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners)}
-        )
-        required = [*cfg["field"]["corner_ids"], cfg["tags"]["robot_id"]]
-        if any(i not in detected for i in required):
-            return self.invalid(stamp, "missing field or robot tag")
-        pixels = np.array([detected[i].mean(axis=0) for i in cfg["field"]["corner_ids"]])
-        field = np.array(cfg["field"]["corner_xy"], float)
         try:
-            h = field_homography(pixels, field)
-            camera = camera_center_from_ground(pixels, field, k)
-            tag_ground = project_points(h, detected[cfg["tags"]["robot_id"]])
-            tag = correct_height(tag_ground, camera, cfg["tags"]["robot_height"])
-            robot = marker_pose(tag, cfg["tags"]["mounting_yaw"], cfg["tags"]["offset_xy"])
-            balls = color_blobs(image, ColorRange.from_dict(cfg["ball"]))
-            goals = color_blobs(image, ColorRange.from_dict(cfg["goal"]))
-            # Exclude unrelated colored objects outside the marked field.
-            width, height = cfg["field"]["width"], cfg["field"]["height"]
-            balls = [
-                b for b in balls if self._inside(project_points(h, [b.center])[0], width, height)
-            ]
-            goals = [
-                g for g in goals if self._inside(project_points(h, [g.center])[0], width, height)
-            ]
-            if len(balls) != 1 or len(goals) != 2:
-                return self.invalid(stamp, "need exactly one ball and two colored goal patches")
-            ball = correct_height(
-                project_points(h, [balls[0].center]), camera, cfg["ball"]["radius"]
-            )[0]
-            goal = project_points(h, [g.center for g in goals])
-            goal = goal[np.argsort(goal[:, 1])]
-            span = np.linalg.norm(goal[1] - goal[0])
-            if not cfg["goal"]["min_width"] <= span <= cfg["goal"]["max_width"]:
-                return self.invalid(stamp, "goal width outside configured range")
-            velocity = (0.0, 0.0)
-            if self.previous is not None and 0 < stamp - self.previous.stamp <= 0.3:
-                velocity = tuple((ball - self.previous.ball) / (stamp - self.previous.stamp))
-            state = State(
-                stamp,
-                robot,
-                tuple(ball),
-                velocity,
-                tuple(map(tuple, goal)),
-                frame=cfg["field"]["frame"],
+            image = cv2.undistort(image, k, np.asarray(cfg["camera"]["distortion"], float))
+            corners, ids, _ = self.detector.detectMarkers(image)
+            detected = (
+                {}
+                if ids is None
+                else {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners)}
             )
-            if not state.finite() or not self._inside((robot.x, robot.y), width, height):
-                return self.invalid(stamp, "invalid robot location")
-            self.previous = state
-            return state
+            corner_ids = cfg["field"]["corner_ids"]
+            if self.h is None:
+                if any(i not in detected for i in corner_ids):
+                    return self.invalid(stamp, "waiting for four field tags")
+                pixels = np.array([detected[i].mean(axis=0) for i in corner_ids])
+                field = np.array(cfg["field"]["corner_xy"], float)
+                h = field_homography(pixels, field)
+                camera = camera_center_from_ground(pixels, field, k)
+                self.h, self.camera = h, camera
+            h, camera = self.h, self.camera
+            width, height = cfg["field"]["width"], cfg["field"]["height"]
+            robot = defender = None
+            for kind, tag_id in (
+                ("robot", cfg["tags"]["robot_id"]),
+                ("defender", cfg["tags"].get("defender_id")),
+            ):
+                if tag_id in detected:
+                    tag = correct_height(
+                        project_points(h, detected[tag_id]), camera, cfg["tags"]["robot_height"]
+                    )
+                    pose = marker_pose(tag, cfg["tags"]["mounting_yaw"], cfg["tags"]["offset_xy"])
+                    if self._inside(
+                        (pose.x, pose.y), width, height, cfg["limits"].get("goal_depth", 0.15)
+                    ):
+                        if kind == "robot":
+                            robot = pose
+                        else:
+                            defender = (pose.x, pose.y)
+            balls = color_blobs(image, ColorRange.from_dict(cfg["ball"]))
+            balls = [
+                b
+                for b in balls
+                if self._inside(project_points(h, [b.center])[0], width, height, 0.15)
+            ]
+            ball = (
+                None
+                if len(balls) != 1
+                else correct_height(
+                    project_points(h, [balls[0].center]), camera, cfg["ball"]["radius"]
+                )[0]
+            )
+            if self.goal is None:
+                goals = color_blobs(image, ColorRange.from_dict(cfg["goal"]))
+                goals = [
+                    g
+                    for g in goals
+                    if self._inside(project_points(h, [g.center])[0], width, height, 0.05)
+                ]
+                if len(goals) == 2:
+                    goal = project_points(h, [g.center for g in goals])
+                    goal = goal[np.argsort(goal[:, 1])]
+                    span = np.linalg.norm(goal[1] - goal[0])
+                    if cfg["goal"]["min_width"] <= span <= cfg["goal"]["max_width"]:
+                        self.goal = tuple(map(tuple, goal))
+            self.estimator.observe(stamp, robot=robot, ball=ball, goal=self.goal, defender=defender)
+            return self.predict(stamp)
         except (ValueError, cv2.error) as exc:
             return self.invalid(stamp, str(exc))
 
     @staticmethod
-    def _inside(point, width, height):
-        return 0 <= point[0] <= width and 0 <= point[1] <= height
+    def _inside(point, width, height, goal_depth=0):
+        return -width / 2 <= point[0] <= width / 2 + goal_depth and abs(point[1]) <= height / 2

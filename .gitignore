@@ -20,14 +20,14 @@
 Thumbs.db
 
 # Python virtual environments
-.venv/
+.venv*/
 venv/
 env/
 
 # Captures, models and local calibration
-data/
-checkpoints/
-output/
+/data/
+/checkpoints/
+/output/
 dist/
 .ruff_cache/
 .superpowers/
@@ -37,4 +37,5 @@ config/*.local.yaml
 *.mcap
 *.pt
 *.npz
-*tests/
+
+/runs/

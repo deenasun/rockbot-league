@@ -1,0 +1,12 @@
+name: facing_away
+description: Robot behind the ball but facing away from it, so it has to turn around first.
+ball:
+  x: [-0.40, 0.40]
+  y: [-0.40, 0.40]
+robot:
+  near: ball
+  along: goal_to_ball
+  distance: [0.30, 0.55]
+  spread: [-35, 35]
+  face: away_from_ball
+  noise: [-30, 30]
