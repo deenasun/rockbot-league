@@ -34,6 +34,13 @@ def state_to_msg(s):
     m.ball = Point(x=float(s.ball[0]), y=float(s.ball[1]))
     m.ball_velocity = Vector3(x=float(s.ball_velocity[0]), y=float(s.ball_velocity[1]))
     m.goal_posts = [Point(x=float(x), y=float(y)) for x, y in s.goal]
+    m.robot_velocity = Vector3(x=float(s.robot_velocity[0]), z=float(s.robot_velocity[1]))
+    m.defender_present = s.defender is not None
+    if s.defender is not None:
+        m.defender = Point(x=float(s.defender[0]), y=float(s.defender[1]))
+    m.robot_observed_stamp = stamp(s.robot_observed_stamp)
+    m.ball_observed_stamp = stamp(s.ball_observed_stamp)
+    m.robot_observed_pose = pose_to_msg(s.robot_observed_pose)
     m.valid, m.reason = s.valid, s.reason
     return m
 
@@ -48,6 +55,11 @@ def state_from_msg(m):
         m.valid,
         m.reason,
         m.header.frame_id,
+        robot_velocity=(m.robot_velocity.x, m.robot_velocity.z),
+        defender=(m.defender.x, m.defender.y) if m.defender_present else None,
+        robot_observed_stamp=seconds(m.robot_observed_stamp),
+        ball_observed_stamp=seconds(m.ball_observed_stamp),
+        robot_observed_pose=pose_from_msg(m.robot_observed_pose),
     )
 
 

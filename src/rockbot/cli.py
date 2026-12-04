@@ -15,7 +15,7 @@ import yaml
 
 from .config import limits_from_config, load_config
 from .control import Navigator, validate_trajectory
-from .dataset import EpisodeWriter, prepare_dataset, read_episode
+from .dataset import EpisodeWriter, read_episode
 from .evaluation import goal_crossed, saved_starts, summarize_results
 from .geometry import integrate
 from .planning import GeometricPlanner
@@ -29,16 +29,16 @@ def demo(output, seconds):
     out.mkdir(parents=True, exist_ok=True)
     limits = Limits()
     planner, navigator = GeometricPlanner(limits), Navigator(limits)
-    robot, ball = Pose2D(0.5, 1, 0), np.array([1.0, 1.0])
+    robot, ball = Pose2D(-0.5, 0, 0), np.array([0.0, 0.0])
     velocity = (0.0, 0.0)
-    goal = ((1.8, 0.7), (1.8, 1.3))
+    goal = ((1.0, -0.2), (1.0, 0.2))
     path, scored, plan = [], False, None
     with EpisodeWriter(
         out / "episode.jsonl",
         {
             "synthetic": True,
             "field_width": 2.0,
-            "field_height": 2.0,
+            "field_height": 1.5,
             "description": "toy kinematics; not physical evidence",
         },
     ) as writer:
@@ -66,13 +66,14 @@ def demo(output, seconds):
                 scored = True
                 break
         writer.finish("success" if scored else "unknown")
-    points = " ".join(f"{30 + x * 250:.2f},{530 - y * 250:.2f}" for x, y in path)
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="560" height="600" viewBox="0 0 560 600">
-<rect width="560" height="600" fill="#10232c"/><rect x="30" y="30" width="500" height="500" fill="#244f43" stroke="white"/>
+    # 250 px per meter; the 2.0 x 1.5 m field is centered at (280, 217.5).
+    points = " ".join(f"{280 + x * 250:.2f},{217.5 - y * 250:.2f}" for x, y in path)
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="560" height="470" viewBox="0 0 560 470">
+<rect width="560" height="470" fill="#10232c"/><rect x="30" y="30" width="500" height="375" fill="#244f43" stroke="white"/>
 <polyline points="{points}" fill="none" stroke="#68d6ff" stroke-width="4"/>
-<path d="M480 205V355" stroke="#ffdf6e" stroke-width="5"/>
-<circle cx="{30 + ball[0] * 250}" cy="{530 - ball[1] * 250}" r="9" fill="#ff9c54"/>
-<text x="30" y="565" fill="white" font-family="sans-serif" font-size="16">Toy kinematic replay — not a hardware result</text></svg>'''
+<path d="M530 167.5V267.5" stroke="#ffdf6e" stroke-width="5"/>
+<circle cx="{280 + ball[0] * 250}" cy="{217.5 - ball[1] * 250}" r="9" fill="#ff9c54"/>
+<text x="30" y="440" fill="white" font-family="sans-serif" font-size="16">Toy kinematic replay — not a hardware result</text></svg>'''
     (out / "trajectory.svg").write_text(svg)
     return {
         "synthetic": True,
@@ -127,12 +128,6 @@ def main(argv=None):
     p.add_argument("--config", default="config/field.yaml")
     p = sub.add_parser("starts")
     p.add_argument("--output", default="config/evaluation_starts.json")
-    p.add_argument("--seed", type=int, default=106)
-    p.add_argument("--config", default="config/field.yaml")
-    p = sub.add_parser("prepare")
-    p.add_argument("episodes", nargs="+")
-    p.add_argument("--output", required=True)
-    p.add_argument("--mirror", action="store_true")
     p.add_argument("--seed", type=int, default=106)
     p.add_argument("--config", default="config/field.yaml")
     p = sub.add_parser("evaluate", help="summarize a JSON array of saved-start results")
@@ -195,15 +190,6 @@ def main(argv=None):
                 Path(args.output).parent.mkdir(parents=True, exist_ok=True)
                 Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
                 result = {"starts": 20, "output": args.output, "seed": args.seed}
-            elif args.command == "prepare":
-                result = prepare_dataset(
-                    args.episodes,
-                    args.output,
-                    limits.field_width,
-                    limits.field_height,
-                    args.seed,
-                    args.mirror,
-                )
             elif args.command == "perceive":
                 from .perception import Tracker
 
@@ -222,7 +208,7 @@ def main(argv=None):
                 planner = FlowPlanner(
                     args.checkpoint, limits, args.steps, ball_radius=cfg["ball"]["radius"]
                 )
-                s = State(0.0, Pose2D(0.5, 1, 0), (1, 1), (0, 0), ((1.8, 0.7), (1.8, 1.3)))
+                s = State(0.0, Pose2D(-0.5, 0, 0), (0, 0), (0, 0), ((1.0, -0.2), (1.0, 0.2)))
                 for _ in range(5):
                     planner.plan(s)
                 elapsed, fallback = [], 0

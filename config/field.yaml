@@ -1,19 +1,20 @@
 # Example measurements only. Copy and calibrate for your camera, field and robot.
 field:
   width: 2.0
-  height: 2.0
+  height: 1.5
   frame: field
   # Marker CENTERS, in cyclic perimeter order, not outer paper corners.
   corner_ids: [0, 1, 2, 3]
-  corner_xy: [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]
+  corner_xy: [[-0.92, -0.67], [0.92, -0.67], [0.92, 0.67], [-0.92, 0.67]]
 camera:
   matrix: null  # Fill from `rockbot calibrate`; absence produces invalid state.
   distortion: [0.0, 0.0, 0.0, 0.0, 0.0]
   image_size: [640, 480]
 tags:
-  dictionary: DICT_5X5_250
-  robot_id: 6
-  robot_height: 0.20
+  dictionary: DICT_4X4_50
+  robot_id: 10
+  defender_id: 11
+  robot_height: 0.21
   mounting_yaw: 0.0  # Marker's decoded top edge points toward robot front.
   offset_xy: [0.0, 0.0]  # Tag relative to base center, forward/left.
 ball:
@@ -21,7 +22,7 @@ ball:
   upper: [25, 255, 255]
   min_area: 30.0
   min_circularity: 0.45
-  radius: 0.035
+  radius: 0.05
 goal:
   # Two separate colored ground-plane patches mark the goal mouth.
   lower: [90, 80, 50]
@@ -32,9 +33,9 @@ goal:
   max_width: 1.0
 limits:
   robot_radius: 0.13
-  margin: 0.03
-  max_linear: 0.12
-  max_angular: 1.2
+  margin: 0.01
+  max_linear: 0.22
+  max_angular: 2.84
   linear_accel: 0.4
   angular_accel: 2.5
 

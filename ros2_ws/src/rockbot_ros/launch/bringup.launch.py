@@ -11,6 +11,9 @@ def generate_launch_description():
     ]
     defaults = {
         "image_topic": "/overhead/image_raw",
+        "odom_topic": "/odom",
+        "imu_topic": "/imu",
+        "demonstration_source": "auto",
         "scan_topic": "/scan",
         "cmd_vel_topic": "/cmd_vel",
         "base_frame": "base_link",
@@ -24,6 +27,8 @@ def generate_launch_description():
     shared = {"config_path": LaunchConfiguration("config")}
     remaps = [
         ("image", LaunchConfiguration("image_topic")),
+        ("odom", LaunchConfiguration("odom_topic")),
+        ("imu", LaunchConfiguration("imu_topic")),
         ("scan", LaunchConfiguration("scan_topic")),
         ("cmd_vel", LaunchConfiguration("cmd_vel_topic")),
     ]
@@ -41,6 +46,9 @@ def generate_launch_description():
         "recorder": {
             "output_dir": LaunchConfiguration("output_dir"),
             "robot_name": LaunchConfiguration("robot_name"),
+            "demonstration_source": LaunchConfiguration("demonstration_source"),
+            "enable_motion": ParameterValue(LaunchConfiguration("enable_motion"), value_type=bool),
+            "planner_kind": LaunchConfiguration("planner_kind"),
         },
     }
     for executable, parameters in extras.items():

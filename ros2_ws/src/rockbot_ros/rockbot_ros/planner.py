@@ -41,7 +41,14 @@ class PlannerNode(ConfiguredNode):
     def tick(self):
         now = self.get_clock().now().nanoseconds * 1e-9
         s = self.state
-        if s is None or not s.valid or not fresh(s.stamp, now, self.limits.state_timeout):
+        if (
+            s is None
+            or not s.valid
+            or not s.finite()
+            or not fresh(s.stamp, now, self.limits.state_timeout)
+            or not fresh(s.robot_observed_stamp, now, self.limits.robot_prediction_timeout)
+            or not fresh(s.ball_observed_stamp, now, self.limits.ball_prediction_timeout)
+        ):
             self.status.publish(String(data="waiting for fresh valid state"))
             return
         start = time.perf_counter()
@@ -51,7 +58,11 @@ class PlannerNode(ConfiguredNode):
             self.pub.publish(plan_to_msg(plan))
             rejection = getattr(self.planner, "last_rejection", "")
             self.status.publish(
-                String(data=f"{plan.planner}; {elapsed * 1000:.1f} ms; {rejection}")
+                String(
+                    data=f"{plan.planner}; {elapsed * 1000:.1f} ms; {rejection}; "
+                    f"fallbacks={getattr(self.planner, 'fallbacks', 0)}/"
+                    f"{getattr(self.planner, 'plans', 0)}"
+                )
             )
             if elapsed > 0.2:
                 self.get_logger().warning("planner exceeded 200 ms budget")

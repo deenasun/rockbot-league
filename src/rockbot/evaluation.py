@@ -5,8 +5,8 @@ import math
 import numpy as np
 
 
-def goal_crossed(previous, current, goal, ball_radius=0.035):
-    a, b = np.asarray(goal, float)
+def goal_crossed(previous, current, goal, ball_radius=0.05):
+    a, b = sorted(np.asarray(goal, float), key=lambda p: p[1])
     tangent = b - a
     width = np.linalg.norm(tangent)
     if width <= 2 * ball_radius:
@@ -22,18 +22,21 @@ def goal_crossed(previous, current, goal, ball_radius=0.035):
     return bool(ball_radius <= along <= width - ball_radius)
 
 
-def saved_starts(seed=106, count=20, width=2.0, height=2.0):
+def saved_starts(seed=106, count=20, width=2.0, height=1.5):
     if min(width, height) < 1.2:
         raise ValueError("default start sampler needs a field at least 1.2 m wide and high")
     rng = np.random.default_rng(seed)
     starts = []
     while len(starts) < count:
         robot = [
-            float(rng.uniform(0.2, width - 0.4)),
-            float(rng.uniform(0.2, height - 0.2)),
+            float(rng.uniform(-width / 2 + 0.2, width / 2 - 0.4)),
+            float(rng.uniform(-height / 2 + 0.2, height / 2 - 0.2)),
             float(rng.uniform(-math.pi, math.pi)),
         ]
-        ball = [float(rng.uniform(0.5, width - 0.5)), float(rng.uniform(0.4, height - 0.4))]
+        ball = [
+            float(rng.uniform(-width / 2 + 0.5, width / 2 - 0.5)),
+            float(rng.uniform(-height / 2 + 0.4, height / 2 - 0.4)),
+        ]
         if np.linalg.norm(np.array(robot[:2]) - ball) < 0.35:
             continue
         starts.append({"id": f"{len(starts) + 1:02d}", "robot": robot, "ball": ball})
@@ -41,7 +44,7 @@ def saved_starts(seed=106, count=20, width=2.0, height=2.0):
         "seed": seed,
         "field_width": width,
         "field_height": height,
-        "goal": [[width - 0.2, height / 2 - 0.3], [width - 0.2, height / 2 + 0.3]],
+        "goal": [[width / 2, -0.2], [width / 2, 0.2]],
         "starts": starts,
     }
 

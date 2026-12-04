@@ -3,6 +3,24 @@
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
+from .field import (
+    BALL_RADIUS,
+    CONTROL_DT,
+    FIELD_LENGTH,
+    FIELD_WIDTH,
+    GOAL_DEPTH,
+    MAX_ANGULAR,
+    MAX_LINEAR,
+    SAFETY_RADIUS,
+    WALL_MARGIN,
+    WAYPOINT_DT,
+    WHEEL_RADIUS,
+    WHEEL_SEPARATION,
+    inside_field,
+)
+
 
 @dataclass(frozen=True)
 class Pose2D:
@@ -21,6 +39,19 @@ class State:
     valid: bool = True
     reason: str = ""
     frame: str = "field"
+    robot_observed_pose: Pose2D | None = None
+    robot_velocity: tuple[float, float] = (0.0, 0.0)  # Body linear and angular velocity.
+    defender: tuple[float, float] | None = None
+    robot_observed_stamp: float | None = None
+    ball_observed_stamp: float | None = None
+
+    def __post_init__(self):
+        if self.robot_observed_pose is None:
+            object.__setattr__(self, "robot_observed_pose", self.robot)
+        if self.robot_observed_stamp is None:
+            object.__setattr__(self, "robot_observed_stamp", self.stamp)
+        if self.ball_observed_stamp is None:
+            object.__setattr__(self, "ball_observed_stamp", self.stamp)
 
     def finite(self):
         return all(
@@ -34,6 +65,19 @@ class State:
                 *self.ball_velocity,
                 *self.goal[0],
                 *self.goal[1],
+                *self.robot_velocity,
+                *(self.defender if self.defender is not None else ()),
+                self.robot_observed_stamp,
+                self.ball_observed_stamp,
+                *(
+                    (
+                        self.robot_observed_pose.x,
+                        self.robot_observed_pose.y,
+                        self.robot_observed_pose.theta,
+                    )
+                    if self.robot_observed_pose is not None
+                    else ()
+                ),
             )
         )
 
@@ -43,7 +87,7 @@ class Trajectory:
     stamp: float
     start: Pose2D
     poses: tuple[Pose2D, ...]
-    dt: float = 0.25
+    dt: float = WAYPOINT_DT
     planner: str = "geometric"
     frame: str = "field"
 
@@ -64,18 +108,25 @@ class Command:
 
 @dataclass(frozen=True)
 class Limits:
-    field_width: float = 2.0
-    field_height: float = 2.0
-    robot_radius: float = 0.13  # Include the bumper; measure before live use.
-    margin: float = 0.03
-    max_linear: float = 0.12
-    max_angular: float = 1.2
+    field_width: float = FIELD_LENGTH  # Extent along x (toward the goal).
+    field_height: float = FIELD_WIDTH  # Extent along y.
+    robot_radius: float = SAFETY_RADIUS
+    margin: float = WALL_MARGIN
+    max_linear: float = MAX_LINEAR
+    max_angular: float = MAX_ANGULAR
     linear_accel: float = 0.4
     angular_accel: float = 2.5
     state_timeout: float = 0.4
     plan_timeout: float = 0.5
     scan_timeout: float = 0.3
-    control_dt: float = 0.05
+    control_dt: float = CONTROL_DT
+    robot_prediction_timeout: float = 0.75
+    ball_prediction_timeout: float = 0.4
+    sensor_timeout: float = 0.3
+    wheel_radius: float = WHEEL_RADIUS
+    wheel_separation: float = WHEEL_SEPARATION
+    goal_depth: float = GOAL_DEPTH
+    ball_radius: float = BALL_RADIUS
 
     def __post_init__(self):
         if any(not math.isfinite(v) or v <= 0 for v in vars(self).values()):
@@ -83,6 +134,29 @@ class Limits:
         if min(self.field_width, self.field_height) <= 2 * (self.robot_radius + self.margin):
             raise ValueError("field is smaller than the robot footprint")
 
-    def contains(self, p: Pose2D):
-        r = self.robot_radius + self.margin
-        return r <= p.x <= self.field_width - r and r <= p.y <= self.field_height - r
+    def contains(self, p: Pose2D, goal=None, footprint=True):
+        """Whether a circle of robot_radius plus margin (or only the center) clears the walls and posts."""
+        return math.isfinite(p.theta) and inside_field(
+            (p.x, p.y),
+            self.robot_radius + self.margin if footprint else 0.0,
+            goal,
+            length=self.field_width,
+            width=self.field_height,
+            goal_depth=self.goal_depth,
+        )
+
+    def footprint_depths(self, p: Pose2D, goal=None, defender=None):
+        """(wall, defender) depths of the robot outline into their margins; see motion.feasibility."""
+        from .motion.feasibility import footprint_depths
+
+        return np.array(
+            footprint_depths(
+                (p.x, p.y, p.theta),
+                goal,
+                defender,
+                self.margin,
+                self.field_width,
+                self.field_height,
+                self.goal_depth,
+            )
+        )

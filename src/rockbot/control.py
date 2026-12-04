@@ -5,7 +5,10 @@ import math
 import numpy as np
 
 from .geometry import integrate, wrap
-from .types import Command, Pose2D
+from .motion.diff_drive import saturate
+from .motion.feasibility import TOLERANCE
+from .motion.kanayama import tracking_twist
+from .types import Command, Pose2D, Trajectory
 
 
 def sample_trajectory(plan, elapsed):
@@ -18,18 +21,45 @@ def sample_trajectory(plan, elapsed):
     b = plan.poses[index]
     fraction = (t - index * plan.dt) / plan.dt
     dtheta = wrap(b.theta - a.theta)
-    pose = Pose2D(
-        a.x + fraction * (b.x - a.x),
-        a.y + fraction * (b.y - a.y),
-        wrap(a.theta + fraction * dtheta),
-    )
     mid = a.theta + 0.5 * dtheta
-    v = ((b.x - a.x) * math.cos(mid) + (b.y - a.y) * math.sin(mid)) / plan.dt
-    return pose, v, dtheta / plan.dt
+    chord = (b.x - a.x) * math.cos(mid) + (b.y - a.y) * math.sin(mid)
+    sinc = 1.0 if abs(dtheta) < 1e-9 else math.sin(dtheta / 2) / (dtheta / 2)
+    v, w = chord / (sinc * plan.dt), dtheta / plan.dt
+    pose = integrate(a, v, w, fraction * plan.dt)
+    endpoint = integrate(a, v, w, plan.dt)
+    pose = Pose2D(
+        pose.x + fraction * (b.x - endpoint.x), pose.y + fraction * (b.y - endpoint.y), pose.theta
+    )
+    return pose, v, w
 
 
 def fresh(stamp, now, timeout):
     return math.isfinite(stamp) and math.isfinite(now) and 0 <= now - stamp <= timeout
+
+
+def checked_plan(propose, state, limits, fallback, name):
+    """Validate a proposed plan and fall back to `fallback` when it is rejected.
+
+    `propose()` returns eight (x, y, heading) poses. Returns the trajectory to follow and
+    the rejection reason, which is empty when the proposal was accepted.
+    """
+    try:
+        poses = np.asarray(propose(), float)
+        if poses.shape != (8, 3) or not np.isfinite(poses).all():
+            raise ValueError("expected eight finite poses")
+        plan = Trajectory(
+            state.stamp,
+            state.robot,
+            tuple(Pose2D(*p) for p in poses),
+            planner=name,
+            frame=state.frame,
+        )
+        rejection = validate_trajectory(plan, state, state.stamp, limits)
+    except (ValueError, RuntimeError) as exc:
+        rejection = str(exc)
+    if rejection:
+        return fallback.plan(state), rejection
+    return plan, ""
 
 
 def validate_trajectory(plan, state, now, limits):
@@ -37,8 +67,12 @@ def validate_trajectory(plan, state, now, limits):
         return "invalid state"
     if not fresh(state.stamp, now, limits.state_timeout):
         return "stale or future state"
-    if not limits.contains(state.robot):
-        return "robot outside field footprint limits"
+    if not fresh(state.robot_observed_stamp, now, limits.robot_prediction_timeout) or not fresh(
+        state.ball_observed_stamp, now, limits.ball_prediction_timeout
+    ):
+        return "stale or future observation"
+    if not limits.contains(state.robot, state.goal, footprint=False):
+        return "robot outside field"
     if plan is None:
         return "missing plan"
     if plan.frame != state.frame:
@@ -47,24 +81,48 @@ def validate_trajectory(plan, state, now, limits):
         return "stale or future plan"
     if len(plan.poses) != 8 or not math.isfinite(plan.dt) or abs(plan.dt - 0.25) > 1e-6:
         return "expected eight poses at 0.25 seconds"
+
+    def depths(p):
+        return limits.footprint_depths(p, state.goal, state.defender)
+
+    # A footprint that starts inside a margin may move out of it, but never deeper.
     previous = plan.start
     for p in (plan.start, *plan.poses):
         if not all(math.isfinite(v) for v in (p.x, p.y, p.theta)):
             return "nonfinite waypoint"
-        if not limits.contains(p):
+    reference = depths(state.robot)
+    for p in plan.poses:
+        if depths(p)[0] > max(reference[0], depths(previous)[0]) + 1e-3:
             return "waypoint footprint outside field"
+        previous = p
+    previous = plan.start
     for p in plan.poses:
         dx, dy = p.x - previous.x, p.y - previous.y
         turn = wrap(p.theta - previous.theta)
-        if math.hypot(dx, dy) > limits.max_linear * plan.dt + 1e-6:
+        # Waypoints may exceed the limits by TOLERANCE; tracking commands are saturated.
+        if math.hypot(dx, dy) > limits.max_linear * (1 + TOLERANCE) * plan.dt + 1e-6:
             return "excessive waypoint speed"
-        if abs(turn) > limits.max_angular * plan.dt + 1e-6:
+        if abs(turn) > limits.max_angular * (1 + TOLERANCE) * plan.dt + 1e-6:
             return "excessive waypoint turn rate"
         mid = previous.theta + turn / 2
         lateral = -math.sin(mid) * dx + math.cos(mid) * dy
         forward = math.cos(mid) * dx + math.sin(mid) * dy
-        if abs(lateral) > 0.003 or forward < -1e-5:
-            return "nonholonomic or reverse segment"
+        if abs(lateral) > 0.015:
+            return "nonholonomic segment"
+        sinc = 1.0 if abs(turn) < 1e-9 else math.sin(turn / 2) / (turn / 2)
+        v, w = forward / (sinc * plan.dt), turn / plan.dt
+        if (
+            max(abs(v - w * limits.wheel_separation / 2), abs(v + w * limits.wheel_separation / 2))
+            > limits.max_linear * (1 + TOLERANCE) + 1e-6
+        ):
+            return "excessive wheel speed"
+        start = np.maximum(depths(previous), reference)
+        for fraction in np.linspace(0, 1, 11)[1:]:
+            wall, defender = depths(integrate(previous, v, w, fraction * plan.dt))
+            if wall > start[0] + 1e-3:
+                return "swept footprint outside field"
+            if defender > start[1] + 1e-3:
+                return "defender on planned path"
         previous = p
     reference, _, _ = sample_trajectory(plan, now - plan.stamp)
     if math.hypot(state.robot.x - reference.x, state.robot.y - reference.y) > 0.12:
@@ -135,33 +193,24 @@ class Navigator:
             pose, _, _ = sample_trajectory(plan, t)
             if obstructed(pose):
                 return self._stop("obstacle on planned path", now)
-        target, v, w = sample_trajectory(plan, elapsed + 0.1)
-        dx, dy = target.x - r.x, target.y - r.y
-        forward, lateral = c * dx + s * dy, -s * dx + c * dy
-        yaw_error = wrap(target.theta - r.theta)
-        v = float(np.clip(v + 1.2 * forward, 0.0, limits.max_linear))
-        w = float(np.clip(w + 4 * lateral + 2 * yaw_error, -limits.max_angular, limits.max_angular))
+        target, v, w = sample_trajectory(plan, elapsed)
+        v, w = saturate(*tracking_twist(r, target, v, w), limits)
         dt = limits.control_dt if self.last_time is None else now - self.last_time
         if not math.isfinite(dt) or dt <= 0:
             return self._stop("nonmonotonic control clock", now)
         dt = min(dt, limits.control_dt * 2)
-        v = float(
-            np.clip(
-                v,
-                self.last.linear - limits.linear_accel * dt,
-                self.last.linear + limits.linear_accel * dt,
-            )
+        dv, dw = v - self.last.linear, w - self.last.angular
+        scale = max(
+            1.0, abs(dv) / (limits.linear_accel * dt), abs(dw) / (limits.angular_accel * dt)
         )
-        w = float(
-            np.clip(
-                w,
-                self.last.angular - limits.angular_accel * dt,
-                self.last.angular + limits.angular_accel * dt,
-            )
-        )
+        v, w = saturate(self.last.linear + dv / scale, self.last.angular + dw / scale, limits)
         for horizon in (0.05, 0.1, 0.2, 0.3):
             predicted = integrate(r, v, w, horizon)
-            if not limits.contains(predicted) or obstructed(predicted):
+            deeper = np.subtract(
+                limits.footprint_depths(predicted, state.goal, state.defender),
+                limits.footprint_depths(r, state.goal, state.defender),
+            )
+            if np.any(deeper > 1e-3) or obstructed(predicted):
                 return self._stop("command crosses boundary or obstacle", now)
         self.last, self.last_time = Command(v, w), now
         return self.last

@@ -1,0 +1,19 @@
+name: defender
+description: A static defender between the ball and the goal, far enough out that the ball can pass it on either side.
+ball:
+  x: [-0.45, 0.10]
+  y: [-0.30, 0.30]
+defender:
+  near: goal
+  along: goal_to_ball
+  distance: [0.45, 0.60]
+  spread: [-6, 6]
+  face: ball
+  noise: [-15, 15]
+robot:
+  near: ball
+  along: goal_to_ball
+  distance: [0.30, 0.50]
+  spread: [-30, 30]
+  face: goal
+  noise: [-20, 20]

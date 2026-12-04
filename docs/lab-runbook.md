@@ -50,9 +50,11 @@ Replace `base_scan` with the frame name shown in the scan message's `header.fram
 
 The subscriber uses ROS sensor-data settings, which favor recent measurements, and expects a horizontal scan covering nearly 360 degrees. The navigator stops if it cannot obtain the transform, receives unusable or too-close readings, or loses recent sensor data. Keep the robot and workstation clocks synchronized so their timestamps can be compared; timestamps in the future are also rejected.
 
+The tracker also subscribes to `/odom` and `/imu`. It reads the robot's forward speed and turn rate from the odometry twist, which is in the robot's own frame, and the turn rate from the IMU's z axis. Check that both topics are publishing with `ros2 topic echo /odom --once` and `ros2 topic echo /imu --once`. If the robot publishes them under other names, pass `odom_topic:=` and `imu_topic:=` to the launch commands below.
+
 ## Set up and calibrate the overhead camera
 
-Plug the C922 into the workstation and position the tripod so the image includes all four field tags, the robot tag, the ball and both goal patches. Reduce the field size if the camera cannot see everything. Set the camera device and image resolution in `config/overhead_camera.yaml`, then start the driver:
+Plug the C922 into the workstation and position the tripod so the image includes all four field tags, the robot tag, the ball and both goal patches. The planners and the learned model assume a 2.0 m by 1.5 m field, so move the camera rather than shrinking the field if it cannot see everything. Set the camera device and image resolution in `config/overhead_camera.yaml`, then start the driver:
 
 ```bash
 ros2 run usb_cam usb_cam_node_exe --ros-args \
@@ -91,15 +93,19 @@ The command reports the RMS reprojection error: a measure, in pixels, of how clo
 Update `config/field.local.yaml` with the measurements and settings for this field:
 
 - The field width and height, and the coordinates of the four corner-tag **centers**, listed in order around the field's edge.
-- The ArUco tag IDs and dictionary, which identifies the set of printed patterns. The default is `DICT_5X5_250`; check that your tags use it.
+- The ArUco tag IDs and dictionary, which identifies the set of printed patterns. The default is `DICT_4X4_50`, with tag 10 on the robot and tag 11 on the defender, if there is one. Check that your tags use it.
 - The robot tag's height, its forward and sideways offset from the base center, and its mounting angle, `mounting_yaw`.
 - The ball radius and color limits. HSV describes hue, saturation and brightness; the area and circularity thresholds help reject colored shapes that are unlikely to be the ball.
 - A distinct color for two patches placed **on the floor** at the goal opening.
-- The allowed goal width and the robot's footprint: the area it occupies, including its bumper.
+- The allowed goal width and `robot_radius`, a circle around the wheel axle that contains the robot and its ball guide. The navigator uses this circle for LiDAR obstacles; wall, goal and defender checks use the Burger's measured outline in `src/rockbot/motion/feasibility.py`.
 
-The tracker treats the decoded tag's top edge as the forward direction, then applies `mounting_yaw`. Rotate the robot in place to check that the reported heading matches its actual direction. Field positions use meters. The +x direction points toward the scoring end, +y points left when facing +x, and heading increases counterclockwise. The tracker orders the goal posts by y, and the planner scores toward +x. Place the goal line slightly inside the field so the ball can cross fully while the robot stays within the boundary.
+The tracker treats the decoded tag's top edge as the forward direction, then applies `mounting_yaw`. Rotate the robot in place to check that the reported heading matches its actual direction. Field positions use meters. The +x direction points toward the scoring end, +y points left when facing +x, and heading increases counterclockwise. The tracker orders the goal posts by y, and the planner scores toward +x. The origin is the center of the field. The goal is nominally at x = 1.0 m, between y = -0.2 m and y = 0.2 m, but the tracker uses the post positions it measures. The robot may drive into the goal opening as long as it stays clear of the posts and the back of the goal.
 
-For each image, the tracker uses the four field tags to find a **homography**, a mapping from image pixels to positions on the flat field. It also estimates the camera's position and corrects for the robot tag and ball being above the floor. This assumes a flat field, a horizontal robot tag and correctly measured heights. Check the reported positions at several places on the field. All four corner tags must be visible, and missing or ambiguous color detections cause the tracker to report an invalid state.
+When it starts, the tracker uses the four field tags to find a **homography**, a mapping from image pixels to positions on the flat field. It also estimates the camera's position and corrects for the robot tag and ball being above the floor. This assumes a flat field, a horizontal robot tag and correctly measured heights. Check the reported positions at several places on the field. All four corner tags and both goal patches must be visible when the tracker starts. It then keeps those measurements, so later frames can hide a corner tag or a goal patch. The robot and the ball are tracked separately: losing sight of one does not invalidate the other. If you move the camera or the goal, clear the stored measurements so the tracker measures them again:
+
+```bash
+ros2 service call /rockbot/reset_calibration std_srvs/srv/Trigger '{}'
+```
 
 ## Preview before enabling motion
 
@@ -114,13 +120,13 @@ ros2 launch rockbot_ros bringup.launch.py \
 
 Inspect `/rockbot/state` for the measured positions and `/rockbot/trajectory` for the planned path. `/rockbot/planner_status` and `/rockbot/navigation_status` explain what the planner and navigator are doing. `/rockbot/candidate_cmd_vel` shows the commands the navigator would send. Compare the reported positions and headings with measurements before relying on them.
 
-Cover a tag or the ball and check that the candidate command becomes zero. Also stop the camera or scan stream in a controlled check. The input watchdog, which checks that new sensor data is arriving, should stop the navigator's output.
+When the camera loses sight of the robot, the estimator predicts the robot's pose from wheel odometry and the IMU for up to 0.75 seconds. It predicts the ball's position from its last velocity for up to 0.4 seconds. Prediction also stops if odometry has not arrived in the last 0.3 seconds. Cover the robot tag, then the ball, and check that the candidate command becomes zero after those times. Covering a corner tag should not interrupt tracking. Also stop the camera or scan stream in a controlled check. The input watchdog, which checks that new sensor data is arriving, should stop the navigator's output.
 
 In preview mode, the navigator publishes nothing to the robot's `cmd_vel` topic, including zero commands. This lets you use manual teleoperation while recording data, but the navigator does not check or block those manual commands. Project planning uses the `field` coordinate frame. It does not connect that frame to ROS's `odom` or `map` frames or to the Nav2 navigation stack.
 
 ## Try movement and ball contact
 
-Start in open space using the default limits of 0.12 m/s forward speed and 1.2 rad/s turn rate. Stop teleop, Nav2 and any other program sending `cmd_vel` commands so only this navigator controls the robot. Then restart the project with movement enabled:
+Start in open space using the default limits of 0.22 m/s forward or reverse speed and 2.84 rad/s turn rate. Stop teleop, Nav2 and any other program sending `cmd_vel` commands so only this navigator controls the robot. Then restart the project with movement enabled:
 
 ```bash
 ros2 launch rockbot_ros bringup.launch.py \
@@ -140,3 +146,5 @@ On normal shutdown, the navigator attempts to send a zero command. If the proces
 Check what LiDAR sees when the robot approaches the ball. If the ball or bumper reaches the height of the laser scan, the navigator treats it as an obstacle and may stop before contact. There is no rule yet that allows contact with a recognized ball. Use measurements from the real setup to decide whether such a rule is needed and how narrowly it should apply. Camera coverage, color thresholds, controller tuning, bumper handling and scoring performance still need lab trials.
 
 For more detail, see the upstream documentation on [ROS Python environments](https://github.com/ros2/ros2_documentation/blob/humble/source/How-To-Guides/Using-Python-Packages.rst), [sensor message delivery settings](https://github.com/ros2/ros2_documentation/blob/humble/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst), and [special values in LiDAR readings](https://www.ros.org/reps/rep-0117.html).
+
+To drive with a learned planner, see [data and training](data-and-training.md#try-a-checkpoint-on-the-robot).
