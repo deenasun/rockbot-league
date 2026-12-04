@@ -1,0 +1,149 @@
+import math
+from dataclasses import replace
+
+import pytest
+
+from rockbot_core.control import Navigator, sample_trajectory, validate_trajectory
+from rockbot_core.planning import GeometricPlanner
+from rockbot_core.types import Limits, Pose2D, Scan, State, Trajectory
+
+
+def state(stamp=10.0, pose=None):
+    return State(
+        stamp, pose or Pose2D(-0.5, 0.0, 0.0), (0.0, 0.0), (0.0, 0.0), ((0.8, -0.3), (0.8, 0.3))
+    )
+
+
+def straight(s=None):
+    s = s or state()
+    return Trajectory(
+        s.stamp, s.robot, tuple(Pose2D(s.robot.x + 0.025 * i, s.robot.y, 0.0) for i in range(1, 9))
+    )
+
+
+def test_baseline_outputs_drivable_eight_pose_horizon():
+    s = state()
+    plan = GeometricPlanner(Limits()).plan(s)
+    assert len(plan.poses) == 8
+    assert plan.dt == 0.25
+    assert validate_trajectory(plan, s, 10.0, Limits()) == ""
+    assert plan.poses[-1].x > s.robot.x
+
+
+def test_wrong_side_approach_does_not_drive_through_ball():
+    s = state(pose=Pose2D(0.5, 0.0, math.pi))
+    plan = GeometricPlanner(Limits()).plan(s)
+    assert min(math.hypot(p.x, p.y) for p in plan.poses) > 0.2
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"stamp": 9.0},
+        {"stamp": 11.0},
+        {"dt": 0.0},
+        {"dt": float("nan")},
+        {"poses": ()},
+        {"poses": (Pose2D(float("nan"), 0, 0),) * 8},
+        {"poses": (Pose2D(1.1, 0, 0),) * 8},
+        {"poses": tuple(Pose2D(-0.5, 0.02 * i, 0) for i in range(1, 9))},
+        {"poses": tuple(Pose2D(-0.5 + 0.2 * i, 0, 0) for i in range(1, 9))},
+    ],
+)
+def test_malformed_or_unexecutable_plan_rejected(change):
+    assert validate_trajectory(replace(straight(), **change), state(), 10.0, Limits())
+
+
+def test_interpolation_wraps_heading_at_pi():
+    p = Trajectory(0.0, Pose2D(1, 1, math.radians(179)), (Pose2D(1, 1, math.radians(-179)),) * 8)
+    pose, _, _ = sample_trajectory(p, 0.125)
+    assert abs(abs(pose.theta) - math.pi) < 1e-6
+
+
+def test_delay_uses_elapsed_time_not_restarted_plan():
+    pose, _, _ = sample_trajectory(straight(), 0.4)
+    assert pose.x == pytest.approx(-0.46)
+
+
+@pytest.mark.parametrize(
+    "s,scan,now",
+    [
+        (replace(state(), valid=False), Scan(10.0, ()), 10.0),
+        (state(), None, 10.0),
+        (state(), Scan(9.0, ()), 10.0),
+        (state(), Scan(11.0, ()), 10.0),
+        (state(), Scan(10.0, ((0.1, 0.0),)), 10.0),
+        (state(), Scan(10.0, ()), 11.0),
+        (replace(state(), robot=Pose2D(float("nan"), 0, 0)), Scan(10.0, ()), 10.0),
+    ],
+)
+def test_invalid_inputs_stop_immediately(s, scan, now):
+    nav = Navigator(Limits())
+    nav.step(state(), straight(), Scan(10.0, ()), 10.0)
+    cmd = nav.step(s, straight(), scan, now)
+    assert (cmd.linear, cmd.angular) == (0.0, 0.0)
+    assert cmd.reason
+
+
+def test_valid_motion_is_acceleration_limited_and_estop_bypasses_ramp():
+    nav = Navigator(Limits())
+    cmd = nav.step(state(), straight(), Scan(10.0, ()), 10.0)
+    assert 0 < cmd.linear <= 0.4 * 0.05 + 1e-6
+    cmd = nav.step(state(), straight(), Scan(10.0, ()), 10.05, estop=True)
+    assert cmd.linear == cmd.angular == 0
+    assert cmd.reason == "emergency stop"
+
+
+def test_obstacle_farther_along_path_prevents_motion():
+    cmd = Navigator(Limits()).step(state(), straight(), Scan(10.0, ((0.3, 0.0),)), 10.0)
+    assert cmd.linear == 0
+    assert "obstacle" in cmd.reason
+
+
+def test_invalid_state_never_generates_plan():
+    with pytest.raises(ValueError):
+        GeometricPlanner(Limits()).plan(replace(state(), valid=False))
+
+
+def test_ball_near_goal_keeps_pushing_until_entire_ball_crosses():
+    s = replace(state(pose=Pose2D(0.60, 0.0, 0.0)), ball=(0.785, 0.0))
+    plan = GeometricPlanner(Limits()).plan(s)
+    assert plan.poses[0].x > s.robot.x
+    after = replace(s, ball=(0.86, 0.0))
+    assert GeometricPlanner(Limits()).plan(after).poses == (after.robot,) * 8
+
+
+def test_regressing_stream_stops_until_it_exceeds_last_accepted_stamp():
+    nav = Navigator(Limits())
+    assert nav.step(state(), straight(), Scan(10.0, ()), 10.0).linear > 0
+    old = state(9.95)
+    assert nav.step(old, straight(old), Scan(9.95, ()), 10.05).linear == 0
+    assert nav.step(state(), straight(), Scan(10.0, ()), 10.1).linear == 0
+    new = state(10.15)
+    assert nav.step(new, straight(new), Scan(10.15, ()), 10.15).linear > 0
+
+
+def test_wrong_side_robot_makes_progress_to_staging_without_stalling():
+    s = state(pose=Pose2D(0.25, 0.0, math.pi))
+    planner = GeometricPlanner(Limits())
+    reached = False
+    for i in range(160):
+        plan = planner.plan(s)
+        s = replace(s, robot=plan.poses[0], stamp=10.0 + 0.25 * (i + 1))
+        if s.robot.x < -0.2 and abs(s.robot.y) < 0.07:
+            reached = True
+            break
+    assert reached
+
+
+def test_geometric_fallback_can_reorient_when_already_near_ball():
+    s = State(
+        10,
+        Pose2D(0.807368, -0.027916, 0.294288),
+        (0.993861, 0.029107),
+        (0, 0),
+        ((1, -0.2), (1, 0.2)),
+    )
+    plan = GeometricPlanner(Limits()).plan(s)
+    assert abs(plan.poses[0].theta - s.robot.theta) > 0.1
+    assert validate_trajectory(plan, s, 10, Limits()) == ""
