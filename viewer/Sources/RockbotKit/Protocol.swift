@@ -46,9 +46,9 @@ public struct SimState: Hashable, Sendable {
     public var plan: [Pose]
     public var samples: [[Pose]]
     public var field: FieldSize
-    /// The real-time multiplier the sim runs at.
+    /// How many times faster than real time the sim runs.
     public var speed: Double?
-    /// The checkpoint file the policy runs, in policy mode; a relative path starts at the repo root.
+    /// In policy mode, the checkpoint file the policy is running. A relative path starts at the repo root.
     public var checkpoint: String?
 
     public init(time: Double = 0, scene: String = "", seed: Int = 0, mode: String = "drive", paused: Bool = false,
@@ -125,13 +125,13 @@ public enum SimMode: String, CaseIterable, Sendable {
 }
 
 public enum Checkpoint {
-    /// Whether two paths name the same file when one is relative to the other's root
+    /// Whether two paths point to the same file, when one is relative and the other is absolute
     /// ("runs/flow-v1/checkpoints/step_020000.pt" and "/Users/.../rockbot-league/runs/flow-v1/checkpoints/step_020000.pt").
     public static func same(_ first: String, _ second: String) -> Bool {
         first == second || first.hasSuffix("/" + second) || second.hasSuffix("/" + first)
     }
 
-    /// The newest file of the first run listed, the choice before the server reports one.
+    /// The newest checkpoint of the first run listed. It is the default until the server reports which one it is running.
     public static func latest(_ paths: [String]) -> String? {
         guard let first = paths.first else { return nil }
         let run = folder(first)

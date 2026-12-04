@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "RockbotKit", targets: ["RockbotKit"]),
     ],
     targets: [
-        // The data layer: the server protocol, teleop, episodes and runs. No UI, so the tests cover it.
+        // The data layer: the server protocol, teleop, episodes and runs. It has no UI, so the tests can cover it.
         .target(name: "RockbotKit"),
         // The Mac app.
         .executableTarget(name: "Rockbot", dependencies: ["RockbotKit"]),

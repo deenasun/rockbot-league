@@ -1,4 +1,4 @@
-"""Local tools: synthetic demo, replay, calibration, dataset prep and evaluation."""
+"""Command-line tools that run on a laptop: a synthetic demo, replay, calibration, dataset preparation and evaluation."""
 
 import argparse
 import importlib.util
@@ -53,7 +53,7 @@ def demo(output, seconds):
             path.append((robot.x, robot.y))
             new_robot = integrate(robot, command.linear, command.angular, 0.05)
             old_ball = ball.copy()
-            # Deliberately simple contact model to exercise the software pipeline.
+            # A deliberately simple model of the robot pushing the ball. It only needs to be good enough to exercise the rest of the code.
             relative = ball - np.array([new_robot.x, new_robot.y])
             if (
                 np.linalg.norm(relative) < 0.18
@@ -66,7 +66,7 @@ def demo(output, seconds):
                 scored = True
                 break
         writer.finish("success" if scored else "unknown")
-    # 250 px per meter; the 2.0 x 1.5 m field is centered at (280, 217.5).
+    # 250 pixels per meter. The center of the 2.0 x 1.5 m field is drawn at pixel (280, 217.5).
     points = " ".join(f"{280 + x * 250:.2f},{217.5 - y * 250:.2f}" for x, y in path)
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="560" height="470" viewBox="0 0 560 470">
 <rect width="560" height="470" fill="#10232c"/><rect x="30" y="30" width="500" height="375" fill="#244f43" stroke="white"/>

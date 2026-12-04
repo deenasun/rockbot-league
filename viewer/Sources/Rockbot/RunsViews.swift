@@ -183,7 +183,7 @@ struct ChartSeries: Identifiable {
     var id: String { run }
 }
 
-/// Every metric of the selected runs, one chart per key, grouped by prefix, runs overlaid in their colors.
+/// Every metric of the selected runs: one chart per key, grouped by prefix, with each run drawn in its own color.
 struct ChartsView: View {
     var state: RunsScreenState
     var live: Bool
@@ -315,7 +315,7 @@ struct MetricCard: View {
         .accessibilityIdentifier("chart-\(key)")
     }
 
-    /// The value of the point nearest the hovered step.
+    /// The value at the point nearest the step under the mouse.
     private func value(_ line: ChartSeries, at step: Double?) -> Double? {
         guard let step, !line.points.isEmpty else { return nil }
         var best = line.points[0]
@@ -324,8 +324,8 @@ struct MetricCard: View {
     }
 }
 
-/// media.jsonl as a table: a row per step, a column per key, so one rollout setting can be watched improving down
-/// its column.
+/// media.jsonl as a table, with one row per step and one column per key. Reading down a column, you can watch the
+/// same episode setup improve over training.
 struct MediaView: View {
     var state: RunsScreenState
     var actions: RunsActions
@@ -346,7 +346,7 @@ struct MediaView: View {
                 let columns = CGFloat(grid.keys.count)
                 let cellWidth = max(120, min(260, (geometry.size.width - 24 - stepWidth - gap * columns) / columns))
                 if live {
-                    // A scroll view on both axes centers a smaller table; keep it at the top left.
+                    // A scroll view on both axes would center a small table, so pin it to the top left.
                     ScrollView([.vertical, .horizontal]) {
                         table(grid, cellWidth: cellWidth)
                             .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .topLeading)
@@ -358,7 +358,7 @@ struct MediaView: View {
         }
     }
 
-    /// Width over height of a column's media, from its first loaded thumbnail; 4:3 until one loads.
+    /// The aspect ratio (width / height) of a column's media, taken from its first loaded thumbnail. It is 4:3 until one loads.
     private func aspect(_ grid: MediaGrid, _ key: String) -> CGFloat {
         for step in grid.steps {
             if let entry = grid.entry(step: step, key: key), let image = state.thumbnails[entry.url], image.height > 0 {
@@ -505,7 +505,7 @@ struct MediaOverlay: View {
     }
 }
 
-/// summary.json and config.json of the selected runs side by side.
+/// Shows summary.json and config.json of the selected runs side by side.
 struct SummaryView: View {
     var state: RunsScreenState
     var live: Bool
@@ -564,7 +564,7 @@ struct SummaryView: View {
         }
     }
 
-    /// Every label in any run, in the first run's order, then the others' new ones.
+    /// Every label from any run: the first run's labels in order, then any new ones from the other runs.
     static func labels(_ rows: [[InfoRow]]) -> [String] {
         var labels: [String] = []
         for list in rows {

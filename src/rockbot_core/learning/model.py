@@ -1,9 +1,10 @@
-"""Two policies over a flattened waypoint chunk, both plain MLPs on the same trunk.
+"""Two policies that predict a whole chunk of waypoints at once. Both are plain MLPs built on the same trunk.
 
-MSEPolicy regresses the chunk from the state. FlowMatchingPolicy learns a velocity field v(x_t, t, s) that carries
-Gaussian noise x_0 at t = 0 to a demonstrated chunk a at t = 1 along x_t = (1 - t) x_0 + t a, trained with
-||v(x_t, t, s) - (a - x_0)||^2 and sampled with num_steps Euler steps. One Euler step from t = 0 lands on
-E[a | s], the MSE answer; more steps let a sample commit to one mode.
+MSEPolicy predicts the chunk directly from the state, trained with mean squared error. When the demonstrations disagree, for example some go left around the ball and some go right, it predicts their average.
+
+FlowMatchingPolicy instead learns to turn random noise into a chunk. Picture a straight line from a noise sample x_0 (at t = 0) to a demonstrated chunk a (at t = 1): x_t = (1 - t) x_0 + t a. The network learns the velocity v(x_t, t, s) that moves along that line, trained with ||v(x_t, t, s) - (a - x_0)||^2. To sample, it starts from fresh noise and takes num_steps Euler steps along the learned velocity.
+
+A single Euler step from t = 0 lands on E[a | s], which is the same average the MSE policy predicts. More steps let each sample settle on one of the options, such as going left or going right.
 """
 
 import math
@@ -25,7 +26,7 @@ def mlp(in_dim, hidden_dims, out_dim):
 
 
 def time_embedding(t, dim):
-    """Sines and cosines of t in [0, 1] at dim / 2 frequencies spaced geometrically from 1 to 1000."""
+    """Encode the time t in [0, 1] as sines and cosines at dim / 2 frequencies, spaced evenly on a log scale from 1 to 1000."""
     frequencies = torch.exp(torch.linspace(0.0, math.log(1000.0), dim // 2, device=t.device))
     angles = t[:, None] * frequencies[None, :]
     return torch.cat([torch.sin(angles), torch.cos(angles)], dim=1)
@@ -66,7 +67,7 @@ class FlowMatchingPolicy(nn.Module):
         return self.network(torch.cat([state, x, time_embedding(t, self.time_dim)], dim=1))
 
     def compute_loss(self, state, action, noise=None, t=None):
-        """noise and t are drawn fresh unless given, as validation does to make its loss repeatable."""
+        """Compute the flow-matching loss. noise and t are drawn at random unless passed in. Validation passes fixed values so its loss is repeatable."""
         action = action.flatten(1)
         noise = torch.randn_like(action) if noise is None else noise
         t = torch.rand(len(action), device=action.device) if t is None else t

@@ -1,10 +1,8 @@
-"""One video per showcase rollout that tiles every checkpoint's attempt at it, playing in sync.
+"""Make one video per showcase start that shows every checkpoint's attempt side by side, playing in sync, so you can watch the policy improve over training.
 
 uv run python -m rockbot_core.learning.progression runs/flow-v1 [runs/mse-v1 ...]
 
-Writes runs/<run>/progression/<scene>.mp4 for every rollout video the run logged. Each tile is the first camera of one
-eval's rollout of the same start, labeled with its step and outcome; a rollout that ends early holds its last frame,
-dimmed. The bitrate is set from the length so a video stays under about 8 MB.
+Writes runs/<run>/progression/<scene>.mp4 for every showcase video the run logged. Each tile shows the first camera view from one evaluation of the same start, labeled with its training step and outcome. A tile whose episode ends early freezes on its last frame and dims. The bitrate depends on the video's length, so each file stays under about 8 MB.
 """
 
 import argparse
@@ -24,7 +22,7 @@ LABEL_HEIGHT = 22
 
 
 def rollout_videos(run):
-    """{key: [(step, path, caption), ...]} for every rollout/ video, in step order."""
+    """Group the run's rollout/ videos by key, as {key: [(step, path, caption), ...]} in step order."""
     videos = {}
     for item in read_jsonl(Path(run) / "media.jsonl"):
         if item["type"] == "video" and item["key"].startswith("rollout/"):
@@ -47,7 +45,7 @@ def video_frames(path):
 
 
 def write_progression(entries, out, tile_width, fps=20):
-    """Tiles the videos of entries ((step, path, caption) each) in a grid, row by row in step order."""
+    """Arrange the videos in entries, each (step, path, caption), in a grid, filled row by row in step order."""
     columns = math.ceil(math.sqrt(len(entries)))
     rows = math.ceil(len(entries) / columns)
     lengths = [imageio_ffmpeg.count_frames_and_secs(str(path))[0] for _, path, _ in entries]

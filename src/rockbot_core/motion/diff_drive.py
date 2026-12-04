@@ -1,5 +1,7 @@
-"""Differential-drive kinematics for the Burger: wheel speeds from a body twist and back, a saturation that keeps
-the commanded curvature, and the exact unicycle step the planner and the kinematic tests share."""
+"""Motion math for the TurtleBot Burger, which steers by driving its two wheels at different speeds.
+
+This module converts between the robot's forward speed and turning rate and its two wheel speeds, slows commands down without changing the curve they follow, and moves a pose forward in time. The planner and the kinematic tests share that last step.
+"""
 
 import numpy as np
 
@@ -9,7 +11,7 @@ MAX_WHEEL_SPEED = MAX_LINEAR / WHEEL_RADIUS
 
 
 def wheel_speeds(linear, angular):
-    """(left, right) wheel speeds in rad/s for a body twist (v, w)."""
+    """Return the (left, right) wheel speeds in rad/s for forward speed v and turning rate w."""
     left = (linear - angular * WHEEL_SEPARATION / 2) / WHEEL_RADIUS
     right = (linear + angular * WHEEL_SEPARATION / 2) / WHEEL_RADIUS
     return left, right
@@ -22,8 +24,10 @@ def body_twist(left, right):
 
 
 def saturate(linear, angular, limits=None):
-    """Scales v and w by one factor so neither wheel passes MAX_WHEEL_SPEED and |w| stays under MAX_ANGULAR.
-    The robot slows down along the same arc instead of having one term clipped."""
+    """Scale v and w down by the same factor until neither wheel goes over MAX_WHEEL_SPEED and |w| stays under MAX_ANGULAR.
+
+    Scaling both together keeps the robot on the same curve, just slower. Clipping only one of them would change the curve.
+    """
     separation = WHEEL_SEPARATION if limits is None else limits.wheel_separation
     max_linear = MAX_LINEAR if limits is None else limits.max_linear
     max_angular = MAX_ANGULAR if limits is None else limits.max_angular
@@ -37,7 +41,7 @@ def saturate(linear, angular, limits=None):
 
 
 def unicycle_step(pose, linear, angular, dt):
-    """Pose after driving the twist (v, w) for dt seconds, integrated exactly along the arc."""
+    """Return the pose after driving at (v, w) for dt seconds. The robot follows an exact circular arc, not a straight-line approximation."""
     x, y, theta = pose
     if abs(angular) < 1e-9:
         x = x + linear * dt * np.cos(theta)

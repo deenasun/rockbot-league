@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The logo, drawn in code: the field from above, the goal on the right, the ball, and the robot's triangle with its
-/// plan curving behind the ball. The Dock icon is rendered from the same view, so the two never drift apart.
+/// The logo, drawn in code: the field from above with the goal on the right, the ball, and the robot as a triangle
+/// whose plan curves around behind the ball. The Dock icon is rendered from this same view, so the two always match.
 struct AppMark: View {
     var size: CGFloat
 
@@ -54,7 +54,7 @@ struct AppMark: View {
 
 struct AppIconView: View {
     var body: some View {
-        // macOS icons sit inside a 1024 canvas with a margin (824 is Apple's grid).
+        // A macOS icon is drawn in a 1024-point canvas with a margin around it. Apple's grid puts the icon at 824 points.
         AppMark(size: 824)
             .shadow(color: .black.opacity(0.3), radius: 18, y: 10)
             .frame(width: 1024, height: 1024)

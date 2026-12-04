@@ -1,10 +1,8 @@
-"""Closed-loop evaluation in the MuJoCo world, and the pictures logged at every eval.
+"""Evaluate planners by letting them drive in the MuJoCo world, and make the figures logged at each evaluation.
 
-Success is measured with rockbot_core.runner.run_episode on fixed seeds from 1000 up, apart from the collection seeds.
-Showcase rollouts and the sampled-chunks figure reset the planner's noise to the same seed at every eval, so down a
-training run the only thing that changes is the weights.
+Success is measured with rockbot_core.runner.run_episode on fixed seeds starting at 1000, which keeps them separate from the seeds used to collect training data. The showcase videos and the sampled-plans figure reset the planner's noise to the same seed every time, so across a training run the only thing that changes is the model's weights.
 
-Final comparison of two runs on the same seeds:
+To compare two finished runs on the same seeds:
 uv run python -m rockbot_core.learning.evaluation --flow runs/flow-v1 --mse runs/mse-v1 --run-name compare-v1
 """
 
@@ -40,7 +38,7 @@ SIDE_COLORS = {"left": "#257de0", "right": "#f47230", "through": "#666666"}
 
 
 def world_available():
-    """True when the sim and the episode runner can be imported."""
+    """Return True if the simulation and the episode runner can be imported."""
     for name in ("rockbot_core.runner", "rockbot_core.sim", "rockbot_core.sim.world", "rockbot_core.sim.scenes"):
         if importlib.util.find_spec(name) is None:
             return False
@@ -66,8 +64,10 @@ def scene_list(scenes=()):
 
 
 def evaluate_success(world, planner, scenes, episodes, first_seed=EVAL_SEED):
-    """Success rate and mean score time per scene and overall, the fraction of plans that fell back to the geometric planner,
-    and the mean planning time."""
+    """Summarize a set of episodes.
+
+    Reports the success rate and average time to score, per scene and overall, plus the share of plans that fell back to the geometric planner and the average planning time.
+    """
     from rockbot_core.runner import run_episode
 
     metrics = {}
@@ -101,7 +101,7 @@ def render_cameras(world, cameras, size):
 
 
 def film_episode(world, planner, scene, seed, cameras=("overhead",), size=(320, 240)):
-    """One rollout, a frame per control step, with the active waypoints drawn in the world."""
+    """Run one episode and record a video frame at every control step, with the current waypoints drawn in the scene."""
     from rockbot_core.runner import run_episode
 
     world.reset(scene=scene, seed=seed)
@@ -119,9 +119,10 @@ def film_episode(world, planner, scene, seed, cameras=("overhead",), size=(320, 
 
 
 def symmetric_start():
-    """The ball on the field's center line and the robot 0.35 m in front of it, between it and the goal, facing the
-    goal: going around the ball on the left and on the right are equally good, so a flow policy should split its
-    samples. Facing the goal is the common heading in wrong_side starts; facing the ball is rare in the data."""
+    """A start where going around the ball on the left and on the right are equally good.
+
+    The ball is on the field's center line, and the robot is 0.35 m in front of it, between the ball and the goal, facing the goal. A flow policy should split its sampled plans between the two sides. The robot faces the goal because that is the usual heading in wrong_side starts. Facing the ball is rare in the data.
+    """
     return FieldState(
         time=0.0,
         robot=np.array([0.35, 0.0, 0.0]),
@@ -133,8 +134,10 @@ def symmetric_start():
 
 
 def chunk_side(robot_xy, chunk_xy):
-    """Which way a chunk goes around the ball, in the ball-goal frame (ball at the origin): left or right by the angle
-    it sweeps, or through when a waypoint comes within touching distance of the ball."""
+    """Say which way a plan goes around the ball: "left", "right", or "through" if a waypoint gets close enough to touch the ball.
+
+    Works in the ball-goal frame, with the ball at the origin, and decides left or right from the angle the plan sweeps around the ball.
+    """
     points = np.vstack([robot_xy, chunk_xy])
     if np.min(np.linalg.norm(points, axis=1)) < ROBOT_RADIUS + BALL_RADIUS:
         return "through"
@@ -143,8 +146,10 @@ def chunk_side(robot_xy, chunk_xy):
 
 
 def draw_samples(state, samples, title):
-    """Sampled chunks (count, CHUNK_SIZE, 3) drawn top-down on a 1.2 m by 0.9 m window of the field around the robot
-    and the ball. Returns the image and the side counts."""
+    """Draw sampled plans, shape (count, CHUNK_SIZE, 3), from above on a 1.2 m by 0.9 m patch of the field around the robot and the ball.
+
+    Returns the image and how many plans went each way around the ball.
+    """
     ball = np.asarray(state.ball)[:2]
     robot = np.asarray(state.robot)
     robot_in_frame = to_ball_goal_frame(robot[:2], ball)
@@ -226,7 +231,7 @@ def draw_samples(state, samples, title):
 
 
 def samples_start(world, scene, seed):
-    """The symmetric start, or the world's start for scene and seed when a scene is named."""
+    """Return the symmetric start, or the world's start for this scene and seed when a scene is given."""
     if not scene:
         return symmetric_start()
     if world is None:
@@ -235,8 +240,10 @@ def samples_start(world, scene, seed):
 
 
 def evaluate_checkpoint(run, world, checkpoint_path, step, config):
-    """Everything logged at one eval: the sampled-chunks figure, success rates and the showcase videos.
-    Without a world only the figure is made."""
+    """Make everything logged at one evaluation: the sampled-plans figure, the success rates and the showcase videos.
+
+    Without the simulation, only the figure is made.
+    """
     planner = FlowPlanner(checkpoint_path, num_steps=config.flow_num_steps)
 
     state = samples_start(world, config.samples_scene, config.samples_seed)
@@ -277,13 +284,15 @@ def evaluate_checkpoint(run, world, checkpoint_path, step, config):
 
 
 def mean_position_error(predicted, target):
-    """Mean distance in meters between corresponding waypoints, over waypoints and rows."""
+    """Return the average distance in meters between matching waypoints, over all waypoints and rows."""
     return float(np.linalg.norm(predicted[..., :2] - target[..., :2], axis=-1).mean())
 
 
 def held_out_check(entries, dataset_path=None):
-    """The proposal's check on training: on held-out rows, flow at one Euler step should reproduce the MSE network.
-    entries are (label, checkpoint, num_steps); the split is the one the first checkpoint was trained with."""
+    """Run the training sanity check from the project proposal: on held-out rows, the flow model with a single sampling step should give about the same answer as the MSE model.
+
+    Each entry is (label, checkpoint, num_steps). The held-out rows are the validation split that the first checkpoint was trained with.
+    """
     first = torch.load(find_checkpoint(entries[0][1]), map_location="cpu", weights_only=True)
     data = load_dataset(dataset_path or first["config"]["dataset"])
     _, val_rows = split_by_episode(data, first["config"]["val_fraction"], first["config"]["seed"])
@@ -312,7 +321,7 @@ def held_out_check(entries, dataset_path=None):
 
 
 def final_comparison(world, entries, scenes, episodes, first_seed=EVAL_SEED):
-    """Closed-loop success of every (label, checkpoint, num_steps) entry on the same scenes and seeds."""
+    """Measure how often each (label, checkpoint, num_steps) entry scores when driving in the simulation, on the same scenes and seeds."""
     summary = {}
     for label, checkpoint, num_steps in entries:
         planner = FlowPlanner(checkpoint, num_steps=num_steps)
@@ -342,29 +351,29 @@ def print_comparison(summary):
 
 @dataclass
 class CompareConfig:
-    # Flow checkpoint, or a run folder for its newest checkpoint.
+    # A flow checkpoint, or a run folder to use its newest checkpoint.
     flow: Path
-    # MSE checkpoint or run folder, evaluated on the same seeds.
+    # An MSE checkpoint or run folder, evaluated on the same seeds.
     mse: Path | None = None
-    # Euler steps for the flow entry; a second flow entry always uses one step.
+    # Sampling steps for the flow model. A second flow entry with a single step is always added.
     flow_num_steps: int = 10
-    # Closed-loop episodes per scene for every entry.
+    # Simulated episodes per scene for each entry.
     episodes_per_scene: int = 10
-    # First evaluation seed.
+    # Seed of the first evaluation episode.
     eval_seed: int = EVAL_SEED
-    # Scenes to evaluate; empty means every scene in scenes/.
+    # Scenes to evaluate. Leave empty for every scene in scenes/.
     scenes: tuple[str, ...] = ()
-    # Dataset for the held-out check; default: the one the flow checkpoint was trained on.
+    # Dataset for the held-out check. Defaults to the one the flow checkpoint was trained on.
     dataset: Path | None = None
-    # Scene of the start whose sampled chunks are drawn for every entry; empty: the symmetric wrong-side start.
+    # Scene of the start used for the sampled-plans figure. Leave empty for the symmetric wrong-side start.
     samples_scene: str = ""
     # Seed of that start.
     samples_seed: int = EVAL_SEED
-    # Chunks drawn in that figure.
+    # Number of plans drawn in that figure.
     num_samples: int = 32
-    # Run folder for the comparison.
+    # Run folder name for the comparison.
     run_name: str = "compare"
-    # Folder that holds the runs.
+    # Folder that holds all runs.
     runs_root: Path = Path("runs")
 
 

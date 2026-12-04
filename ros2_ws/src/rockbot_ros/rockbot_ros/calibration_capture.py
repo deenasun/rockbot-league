@@ -1,4 +1,4 @@
-"""Capture the overhead camera directly; no field YAML, robot pose or lab package."""
+"""Save images straight from the overhead camera for calibration. Needs no field config, robot pose or lab package."""
 
 import time
 

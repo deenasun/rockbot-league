@@ -1,10 +1,10 @@
-"""Static dashboard: uv run python -m rockbot_core.runlog.dashboard runs/flow-v1 [runs/mse-v1 ...] [--out file.html]
+"""Build a dashboard for one or more runs as a single HTML file.
 
-Writes one self-contained HTML page (no network, opens from file://): the config, a line chart per metric group with
-step on the x axis, and a media grid with a row per step and a column per media key, so one rollout can be watched
-improving down its column. A metric's group is the last part of its key, so train/loss and val/loss share a chart.
-With several runs, color is the run and each key gets its own chart with every run overlaid. Rates and fractions are
-drawn on 0 to 1, and positive values spanning more than twenty times on a log scale.
+uv run python -m rockbot_core.runlog.dashboard runs/flow-v1 [runs/mse-v1 ...] [--out file.html]
+
+The page needs no network and opens straight from disk. It shows the run's config, a line chart for each group of metrics with the training step on the x axis, and a grid of images and videos with one row per step and one column per media key. Reading down a column, you can watch one episode improve over training.
+
+A metric's group is the last part of its key, so train/loss and val/loss share a chart. With several runs, each run gets its own color and each key gets its own chart with all runs on it. Rates and fractions are drawn from 0 to 1. Positive values that range over more than a factor of twenty use a log scale.
 """
 
 import argparse
@@ -39,7 +39,7 @@ def load_run(path):
 
 
 def metric_series(rows):
-    """{key: [(step, value), ...]} for every numeric key, in order of first appearance."""
+    """Collect every numeric metric as {key: [(step, value), ...]}, with keys in the order they first appear."""
     series = {}
     for row in rows:
         for key, value in row.items():
@@ -56,7 +56,7 @@ def group_of(key):
 
 
 def chart_specs(runs):
-    """(group, title, lines) per chart, where lines is a list of (label, color slot, points)."""
+    """Describe each chart as (group, title, lines), where lines is a list of (label, color slot, points)."""
     run_series = [metric_series(run["metrics"]) for run in runs]
     keys = []
     for series in run_series:
@@ -90,7 +90,7 @@ def chart_specs(runs):
 
 
 def nice_ticks(low, high, count=5):
-    """Round numbers from at or below low to at or above high, about count intervals apart."""
+    """Pick round tick values that cover low to high, with about count gaps between them."""
     if high <= low:
         high = low + 1.0
     raw = (high - low) / count
@@ -107,7 +107,7 @@ def nice_ticks(low, high, count=5):
 
 
 def log_ticks(low, high):
-    """Powers of ten (with 2 and 5 between them when the range is short) inside [10**low, 10**high]."""
+    """Pick log-scale ticks between 10**low and 10**high: powers of ten, plus 2 and 5 times them when the range is short."""
     factors = (1, 2, 5) if high - low < 2 else (1,)
     ticks = []
     for exponent in range(math.floor(low), math.ceil(high) + 1):
@@ -119,7 +119,7 @@ def log_ticks(low, high):
 
 
 def format_number(value, compact=True):
-    """Short labels for axes and legends (12K); compact=False keeps every digit, for tables."""
+    """Format a number as a short label like 12K for axes and legends. With compact=False, keep every digit, for tables."""
     if value is None:
         return ""
     if isinstance(value, str):

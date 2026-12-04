@@ -1,7 +1,6 @@
-"""A run is a folder: config.json, metrics.jsonl, media.jsonl, media/, checkpoints/ and summary.json.
+"""Each run is a folder holding config.json, metrics.jsonl, media.jsonl, media/, checkpoints/ and summary.json.
 
-Every log call appends one JSON line, so a run can be read while it is still writing, by the dashboard, the Swift
-viewer or plain `tail -f`. summary.json holds the latest value of every key and is replaced atomically on each call.
+Every log call adds one JSON line to a file, so the dashboard, the Swift viewer or a plain `tail -f` can read a run while it is still going. summary.json holds the latest value of every key. It is rewritten in one step on each call, so a reader never sees half a file.
 """
 
 import json
@@ -21,7 +20,7 @@ RESERVED_SUMMARY_KEYS = ["status", "project", "created", "last_step", "wall_time
 
 
 def init(project="rockbot", name=None, config=None, root="runs", resume=False, wandb=False):
-    """Start a run in root/name. A name that is already taken raises unless resume=True, which appends to it."""
+    """Start a run in root/name. If that folder already exists this raises an error, unless resume=True, which adds to the existing run."""
     if name is None:
         name = datetime.now().strftime("%Y%m%d-%H%M%S")
     return Run(Path(root) / name, project, config or {}, resume=resume, mirror_wandb=wandb)
@@ -99,7 +98,7 @@ class Run:
             self.wandb.log(dict(metrics), step=step)
 
     def log_video(self, key, video, step=None, fps=20, caption=""):
-        """video is a list or array of (H, W, 3) frames, encoded here as H.264, or the path of an existing mp4."""
+        """Log a video. Pass either a list or array of (H, W, 3) frames, which is encoded here as H.264, or the path of an existing mp4."""
         step = self.next_step(step)
         if isinstance(video, (str, Path)):
             path = self.media_path(key, step, Path(video).suffix or ".mp4")
@@ -113,7 +112,7 @@ class Run:
         return path
 
     def log_image(self, key, image, step=None, caption=""):
-        """image is an (H, W, 3) or (H, W) array, uint8 or floats in [0, 1], or the path of an existing image."""
+        """Log an image. Pass an (H, W, 3) or (H, W) array of uint8 values or floats in [0, 1], or the path of an existing image."""
         step = self.next_step(step)
         if isinstance(image, (str, Path)):
             path = self.media_path(key, step, Path(image).suffix or ".png")
@@ -195,7 +194,7 @@ def json_metric_value(key, value):
 
 
 def json_config_value(value):
-    """Paths become strings, tuples lists, numpy values plain numbers, NaN null."""
+    """Make a value JSON-safe: paths become strings, tuples become lists, numpy values become plain numbers and NaN becomes null."""
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, dict):
@@ -227,8 +226,10 @@ def to_rgb_uint8(image):
 
 
 class VideoWriter:
-    """H.264 (yuv420p, the format every browser plays) fed one frame at a time, so a long video never sits in memory.
-    Odd sizes are padded to even ones. bitrate (bits per second) caps the file size; without it quality decides."""
+    """Write an H.264 video one frame at a time, so a long video never has to fit in memory.
+
+    It uses the yuv420p pixel format, which every browser can play. Odd frame sizes are padded to even ones. bitrate, in bits per second, limits the file size. Without it, the encoder picks the size from a quality setting.
+    """
 
     def __init__(self, path, fps=20, bitrate=None):
         self.path = str(path)
@@ -286,7 +287,7 @@ def read_json(path):
 
 
 def read_jsonl(path):
-    """Every complete line; a last line still being written is skipped."""
+    """Read every complete JSON line. A last line that is still being written is skipped."""
     path = Path(path)
     if not path.exists():
         return []

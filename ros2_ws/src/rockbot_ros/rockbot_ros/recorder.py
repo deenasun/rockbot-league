@@ -15,7 +15,7 @@ from .conversions import state_from_msg
 
 
 def demonstration_source(source, enable_motion, planner_kind):
-    """Who drives the recorded attempts: the planner when motion is enabled, else a person."""
+    """Return who drives the recorded attempts: the planner when motion is enabled, otherwise a person."""
     if source == "auto":
         source = planner_kind if enable_motion else "teleop"
     if source not in ("teleop", "geometric", "flow"):
@@ -56,7 +56,7 @@ class RecorderNode(ConfiguredNode):
 
     def on_command(self, msg):
         self.command = Command(msg.linear.x, msg.angular.z)
-        # Twist has no stamp: explicitly record local receipt time, not sensor time.
+        # Twist messages carry no timestamp, so record the time this node received it. This is not a sensor time.
         self.command_stamp = self.get_clock().now().nanoseconds * 1e-9
 
     def start_episode(self, request, response):
@@ -104,7 +104,7 @@ class RecorderNode(ConfiguredNode):
         if self.writer is None or self.state is None:
             return
         if self.writer.last_stamp is not None and self.state.stamp == self.writer.last_stamp:
-            return  # A dropped camera frame must not be retimestamped as a new observation.
+            return  # No new camera frame since the last row: don't save the old state again under a new time.
         now = self.get_clock().now().nanoseconds * 1e-9
         if not fresh(self.state.stamp, now, self.limits.state_timeout):
             return

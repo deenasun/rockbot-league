@@ -25,7 +25,7 @@ private func write(_ text: String, to url: URL) throws {
     try write("", to: raw.appendingPathComponent("scripted/kickoff/episode_0002/overhead.mp4"))
     try write("", to: raw.appendingPathComponent("scripted/kickoff/episode_0002/chase.mp4"))
     try write("", to: raw.appendingPathComponent("scripted/kickoff/episode_0002/broadcast.mp4"))
-    // No meta.json: not an episode yet (still being written).
+    // No meta.json yet means the episode is still being written, so it doesn't count.
     try FileManager.default.createDirectory(at: raw.appendingPathComponent("teleop/corner/episode_0001"), withIntermediateDirectories: true)
 
     let episodes = EpisodeLibrary.scan(root: root)
@@ -69,13 +69,13 @@ private func write(_ text: String, to url: URL) throws {
     #expect(trajectory.count == 2)
     #expect(trajectory.defender[0] == Pose(x: 0.8, y: 0, theta: 3.14))
     #expect(trajectory.defender[1] == nil)
-    // Heading interpolates the short way round through pi.
+    // The heading should blend the short way around, crossing pi.
     let middle = try #require(trajectory.sample(at: 0.05))
     #expect(abs(abs(middle.robot.theta) - .pi) < 0.01)
 }
 
 @Test func trajectoryTimesCountFromTheFirstRow() throws {
-    // The live server's recordings start whenever Record is pressed, so their time column carries the sim clock.
+    // The live server starts recording whenever Record is pressed, so its time column starts at the sim clock, not zero.
     let json = #"{"time": [0.9, 1.0, 1.1], "robot": [[0, 0, 0], [0.1, 0, 0], [0.2, 0, 0]], "ball": [[1, 0], [1, 0], [1, 0]], "defender": null, "command": [[0, 0], [0, 0], [0, 0]]}"#
     let trajectory = try #require(Trajectory(json: Data(json.utf8)))
     #expect(trajectory.time.map { ($0 * 1000).rounded() / 1000 } == [0, 0.1, 0.2])

@@ -1,6 +1,6 @@
-"""The training zarr in memory: a feature-wise normalizer, an episode-level split, and a dataset of rows.
+"""Load the training zarr into memory, normalize it, and split it into training and validation sets.
 
-Chunks are precomputed by rockbot_core.data.build_dataset, so one zarr row is one training example.
+rockbot_core.data.build_dataset already cut the episodes into chunks, so each zarr row is one training example.
 """
 
 from dataclasses import dataclass
@@ -20,8 +20,10 @@ class Normalizer:
 
     @classmethod
     def from_data(cls, states, actions):
-        """Mean and standard deviation of every feature, and of every (waypoint, dimension) of the action.
-        A feature that never varies is left unscaled, so a value never seen in training stays finite."""
+        """Compute the mean and standard deviation of every input feature and of every number in the action.
+
+        A feature that never varies in the data is not scaled. Otherwise, dividing by its zero spread would turn any new value it takes into infinity.
+        """
 
         def spread(values):
             std = values.std(axis=0)
@@ -105,7 +107,7 @@ def load_dataset(path):
 
 
 def split_by_episode(data, val_fraction, seed):
-    """Train and validation row indices. An episode and its mirror share a source, so they land on the same side."""
+    """Split the rows into training and validation by episode. An episode and its mirrored copy always end up on the same side, so validation never sees a flipped copy of a training episode."""
     if not 0 <= val_fraction < 1:
         raise ValueError("validation fraction must be in [0,1)")
     sources = np.unique(data.episode_source)
@@ -124,7 +126,7 @@ def split_by_episode(data, val_fraction, seed):
 
 
 class ChunkDataset(Dataset):
-    """Normalized (state, action chunk) rows held as tensors on one device."""
+    """The normalized rows, each a state and its action chunk, stored as tensors on one device."""
 
     def __init__(self, states, actions, normalizer, device="cpu"):
         self.states = torch.as_tensor(normalizer.normalize_state(states), device=device)
@@ -137,7 +139,7 @@ class ChunkDataset(Dataset):
         return self.states[index], self.actions[index]
 
     def batches(self, batch_size, generator):
-        """Shuffled batches without end, one epoch after another."""
+        """Yield shuffled batches forever, reshuffling after each pass through the data."""
         batch_size = min(batch_size, len(self))
         while True:
             order = torch.randperm(len(self), generator=generator).to(self.states.device)

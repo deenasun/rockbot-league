@@ -1,12 +1,12 @@
-"""The native MuJoCo viewer on the live world, driven from the keyboard like turtlebot3_teleop_key.
+"""Open the live world in MuJoCo's own viewer and drive the robot with the keyboard, like turtlebot3_teleop_key.
 
 uv run mjpython -m rockbot_core.sim.view --scene kickoff --seed 0
-uv run python -m rockbot_core.sim.view --dry-run      builds the world and runs the keys and the loop without a window
+uv run python -m rockbot_core.sim.view --dry-run      builds the world and runs the key handling and loop without opening a window
 
 w / x   linear speed up / down by 0.01 m/s        a / d   angular speed up / down by 0.1 rad/s
 s       stop                                      p       autopilot (the scripted expert) on or off
 r       reset to the same start                   n       next seed
-c       camera follows the robot, or is free
+c       switch between a camera that follows the robot and a free camera
 """
 
 import argparse
@@ -22,7 +22,7 @@ ANGULAR_STEP = 0.1
 
 
 class Teleop:
-    """Key state. The viewer calls on_key from its own thread; the loop reads the state and does the world changes."""
+    """Keeps track of the keys pressed. The viewer calls on_key from its own thread. The main loop reads this state and makes the changes to the world."""
 
     def __init__(self):
         self.linear = 0.0
@@ -64,8 +64,10 @@ def make_pilot(seed):
 
 
 def advance(world, teleop, pilot):
-    """One control step: handle requested resets, pick the command from the keys or the autopilot, step the world.
-    Returns the pilot, which is made when the autopilot first turns on and dropped on a reset."""
+    """Run one control step: handle any requested reset, take the command from the keys or the autopilot, and step the world.
+
+    Returns the pilot. It is created when the autopilot first turns on and thrown away on a reset.
+    """
     if teleop.reset_requested or teleop.next_seed_requested:
         world.reset(seed=world.seed + 1 if teleop.next_seed_requested else None)
         teleop.reset_requested = teleop.next_seed_requested = False
@@ -154,7 +156,7 @@ def main():
     with mujoco.viewer.launch_passive(
         world.model, world.data, key_callback=teleop.on_key, show_left_ui=False, show_right_ui=False
     ) as viewer:
-        # the viewer's own shortcuts share these letters; undo any visualization flag they flip
+        # The viewer has its own shortcuts on these letters. Undo any display setting they toggle.
         flags = viewer.opt.flags.copy()
         render_flags = viewer.user_scn.flags.copy()
         pilot = None

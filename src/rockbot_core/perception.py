@@ -1,4 +1,4 @@
-"""Color perception and ArUco field localization using an overhead camera."""
+"""Find the ball by color and the robot and field by ArUco markers in the overhead camera image."""
 
 import math
 from dataclasses import dataclass
@@ -71,11 +71,11 @@ def color_blobs(image, color):
 
 
 class Tracker:
-    """Camera observations with cached calibration and bounded sensor fusion.
+    """Track the robot and ball from camera images, filling gaps with the robot's own motion sensors.
 
-    update consumes image exposure time; predict consumes estimate time. reset is
-    required after moving the camera or goal. Sensor updates use body-frame m/s
-    and rad/s, not an odometry position in an unrelated coordinate frame.
+    The field calibration is computed once and reused, so call `reset` after moving the camera or the goal.
+
+    Pass `update` the time the image was taken. Pass `predict` the time you want an estimate for. The odometry and IMU updates take the robot's own forward speed in m/s and turning rate in rad/s, not an odometry position, which would be in a different coordinate frame.
     """
 
     def __init__(self, config):

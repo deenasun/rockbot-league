@@ -1,4 +1,4 @@
-"""Create an untrained checkpoint for wiring checks; never a performance baseline."""
+"""Create an untrained checkpoint for checking that everything is connected. Never use it as a performance baseline."""
 
 import argparse
 from pathlib import Path

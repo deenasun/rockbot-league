@@ -1,7 +1,7 @@
 import Foundation
 
-/// Loose readers over JSONSerialization output. The files and replies come from Python, so a field may be missing,
-/// an int may arrive as a float, and numpy's NaN arrives as a bare NaN token (JSON5 accepts it).
+/// Forgiving readers for JSONSerialization output. The files and replies come from Python, so a field may be missing,
+/// an integer may arrive as a float, and numpy's NaN arrives as a bare NaN, which only JSON5 parsing accepts.
 enum JSON {
     static func parse(_ data: Data) -> Any? {
         try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed, .fragmentsAllowed])
@@ -44,7 +44,7 @@ enum JSON {
         (value as? [Any])?.compactMap { string($0) } ?? []
     }
 
-    /// A list of numbers; null entries become NaN so rows keep their length.
+    /// A list of numbers. Null entries become NaN, so rows keep their length.
     static func doubles(_ value: Any?) -> [Double]? {
         guard let list = value as? [Any] else { return nil }
         return list.map { double($0) ?? .nan }
@@ -71,7 +71,7 @@ enum JSON {
     }
 }
 
-/// One label and value for an info table.
+/// One label and value in an info table.
 public struct InfoRow: Hashable, Sendable {
     public var label: String
     public var value: String
@@ -83,10 +83,10 @@ public struct InfoRow: Hashable, Sendable {
 }
 
 public enum Format {
-    /// Numbers the way the tables show them: integers bare, others to four decimals with trailing zeros dropped.
+    /// Format a number for a table: integers as they are, other numbers to four decimals without trailing zeros.
     public static func number(_ value: Double) -> String { JSON.format(value) }
 
-    /// A nested JSON object flattened to rows, keys sorted and joined with dots.
+    /// Flatten a nested JSON object into rows, with keys sorted and joined by dots.
     public static func rows(_ data: Data, skip: Set<String> = []) -> [InfoRow] {
         guard let object = JSON.object(data) else { return [] }
         var rows: [InfoRow] = []

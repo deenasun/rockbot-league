@@ -1,4 +1,4 @@
-"""Save calibration snapshots without ROS, pose tracking or external lab code."""
+"""Save camera snapshots for calibration. Needs no ROS, pose tracking or other lab code."""
 
 import math
 import uuid
@@ -67,7 +67,7 @@ class CalibrationCapture:
                 created = True
                 output.write(encoded.tobytes())
         except (OSError, KeyboardInterrupt):
-            # Remove only this attempt's partial file, never a pre-existing image.
+            # Delete only the half-written file from this attempt, never an image that was already there.
             if created:
                 path.unlink(missing_ok=True)
             raise

@@ -1,17 +1,16 @@
-"""Start positions for each scene, sampled deterministically from a seed.
+"""Pick the starting positions for each scene. The same seed always gives the same start.
 
-A scene file in scenes/ places the ball, then the defender if there is one, then the robot. Each is placed either
-in a box or near something already placed:
+A scene file in scenes/ places the ball first, then the defender if there is one, then the robot. Each is placed either inside a box or relative to something already placed:
 
     x: [low, high]  y: [low, high]  flip_y: true       a box; flip_y mirrors it onto either side of the field
     near: ball | goal  along: goal_to_ball | ball_to_goal  distance: [low, high]  spread: [low, high]
                                                        meters along that direction, rotated by degrees of spread
 
-The robot and the defender face the goal, the ball, away from the ball, or any way, plus noise in degrees:
+The robot and the defender face the goal, the ball, away from the ball or any direction, plus some random turn in degrees:
 
     face: goal | ball | away_from_ball | any  noise: [low, high]
 
-A sample that leaves the walls' margin or breaks a minimum separation is drawn again.
+If a sample falls inside the wall margin or puts two objects too close together, it is drawn again.
 """
 
 import zlib
@@ -104,7 +103,7 @@ def valid(robot, ball, defender, margin, separation):
 
 
 def sample_scene(name, seed):
-    """{"robot": (x, y, theta), "ball": (x, y), "defender": (x, y, theta) or None} for this scene and seed."""
+    """Return the start for this scene and seed as {"robot": (x, y, theta), "ball": (x, y), "defender": (x, y, theta) or None}."""
     config = load_scene(name)
     margin = {**WALL_MARGIN, **config.get("wall_margin", {})}
     separation = {**SEPARATION, **config.get("separation", {})}

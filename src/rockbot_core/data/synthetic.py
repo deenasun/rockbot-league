@@ -1,11 +1,10 @@
-"""Fake raw episodes in the recorder's format, for testing the learning pipeline without the MuJoCo world.
+"""Generate fake raw episodes in the recorder's format, so the learning code can be tested without MuJoCo.
 
 uv run python -m rockbot_core.data.synthetic --out data/raw/synthetic --episodes-per-scene 20
 
-A pure-pursuit expert drives to a point behind the ball and pushes it into the goal. On wrong_side starts it first
-circles the ball on a side picked at random, so the demonstrations are bimodal the way the flow model expects.
-This is geometry, not physics: the ball rides on the robot's front while pushed and rolls to a stop when let go.
-No videos are written (meta.json lists no cameras).
+A simple expert drives to a point behind the ball and pushes it into the goal, steering with pure pursuit (always heading for a point a little way along the path). In wrong_side starts, the robot is between the ball and the goal, so it first goes around the ball on a randomly chosen side. That gives the demonstrations two distinct ways to solve the same start, which is the kind of data the flow model is meant to handle.
+
+There is no physics here, only geometry. While pushed, the ball rides on the front of the robot, and when released it rolls to a stop. No videos are written, so meta.json lists no cameras.
 """
 
 import json
@@ -66,7 +65,7 @@ def sample_start(scene, rng):
 
 
 def expert_path(robot, ball, side):
-    """Around the ball on the given side if the robot starts in front of it, to a point behind it, then to the goal."""
+    """Build the expert's path: around the ball on the given side if the robot starts in front of it, then to a point behind the ball, then into the goal."""
     direction = unit(GOAL_CENTER - ball)
     heading = np.arctan2(direction[1], direction[0])
     points = []
@@ -91,7 +90,7 @@ def pursuit_command(robot, target):
 
 
 def wall_scan(robot):
-    """Ranges from the robot to the field walls at 1 degree steps, counterclockwise from the robot's heading."""
+    """Fake a LiDAR scan: the distance to the field walls every 1 degree, counterclockwise from the robot's heading."""
     angles = robot[2] + np.radians(np.arange(360))
     cos, sin = np.cos(angles), np.sin(angles)
     with np.errstate(divide="ignore"):
@@ -180,7 +179,7 @@ def simulate(scene, rng):
 
 
 def episode_arrays(arrays, defender):
-    """The recorder's per-row arrays (states.npz) from the simulated rows."""
+    """Build the per-row arrays that the recorder saves in states.npz."""
     count = len(arrays["time"])
     robot, command = arrays["robot"], arrays["command"]
     offset = round(WAYPOINT_DT / CONTROL_DT)
@@ -274,11 +273,11 @@ def write_collection(root, episodes_per_scene=20, scenes=SCENES, first_seed=0):
 
 @dataclass
 class SyntheticConfig:
-    # Collection folder to write.
+    # The collection folder to write.
     out: Path = Path("data/raw/synthetic")
-    # Episodes for each of kickoff, wrong_side and defender.
+    # Number of episodes for each scene: kickoff, wrong_side and defender.
     episodes_per_scene: int = 20
-    # Seed of the first episode of each scene.
+    # Random seed of each scene's first episode.
     first_seed: int = 0
 
 

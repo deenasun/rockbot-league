@@ -8,8 +8,8 @@ enum CameraLayout: String {
     case grid, focus
 }
 
-/// One camera's latest frame. Each tile watches only its own feed, so 20 fps on four cameras redraws four images,
-/// not the whole screen.
+/// One camera's latest frame. Each tile watches only its own camera, so when four cameras update at 20 fps, only those
+/// four images redraw, not the whole screen.
 @MainActor @Observable
 final class CameraFeed {
     let name: String
@@ -23,8 +23,8 @@ final class CameraFeed {
     }
 }
 
-/// The connection to the sim server: polls /state at 20 Hz, /frame for the tiles on screen, /info every few seconds,
-/// and while in Drive sends /cmd at 20 Hz from the keys or the gamepad.
+/// The connection to the sim server. It asks for /state at 20 Hz, /frame for the camera tiles on screen, and /info every
+/// few seconds. In Drive mode it also sends /cmd at 20 Hz from the keyboard or the gamepad.
 @MainActor @Observable
 final class LiveModel {
     static let defaultServer = "http://127.0.0.1:8765"
@@ -44,7 +44,7 @@ final class LiveModel {
     private(set) var sceneChoice = ""
     private(set) var seedChoice = 0
     private(set) var checkpoint: String?
-    /// The Live section is on screen and the window is not minimized.
+    /// True when the Live section is on screen and the window is not minimized.
     private(set) var visible = true
 
     @ObservationIgnored private var client: SimClient?
@@ -71,14 +71,14 @@ final class LiveModel {
 
     var mode: SimMode? { state.flatMap { SimMode(rawValue: $0.mode) } }
 
-    /// The checkpoint the picker shows: the one the server reports running (matched to its /info entry), or the one
-    /// chosen here for the next switch to Policy.
+    /// The checkpoint shown in the picker. This is the one the server says it is running, matched to its /info entry, or
+    /// else the one picked here for the next switch to Policy mode.
     var shownCheckpoint: String? {
         guard let running = state?.checkpoint else { return checkpoint }
         return info?.checkpoints.first { Checkpoint.same($0, running) } ?? running
     }
 
-    /// In Drive the command is what this app sends; otherwise it is what the server's controller applied.
+    /// In Drive mode this is the command the app sends. In other modes it is the command the server's controller applied.
     var command: Twist { mode == .drive ? teleop.command : (state?.command ?? .zero) }
 
     func start() {
@@ -162,7 +162,7 @@ final class LiveModel {
     func chooseCheckpoint(_ path: String) {
         checkpoint = path
         if self.mode == .policy {
-            // Shown at once; the next /state confirms the file the server loaded.
+            // Show the choice right away. The next /state reply confirms which file the server actually loaded.
             state?.checkpoint = path
             setMode(.policy)
         }
@@ -172,7 +172,7 @@ final class LiveModel {
         self.layout = layout
     }
 
-    /// The main camera, the one fetched at 20 fps.
+    /// The main camera, which is fetched at 20 fps.
     func select(_ camera: String) {
         focused = camera
     }
@@ -184,7 +184,7 @@ final class LiveModel {
 
     // MARK: Keys
 
-    /// turtlebot3_teleop_key letters and held arrows, in Drive only. Returns whether the key was used.
+    /// Handle the turtlebot3_teleop_key letters and held arrow keys, in Drive mode only. Returns true if the key was used.
     func handleKey(_ event: NSEvent) -> Bool {
         guard visible, mode == .drive else { return false }
         if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
@@ -210,7 +210,7 @@ final class LiveModel {
         return true
     }
 
-    /// The window lost the keyboard, so no arrow is held any more.
+    /// The window lost keyboard focus, so treat every arrow key as released.
     func releaseKeys() {
         teleop.releaseAll()
     }
@@ -277,8 +277,8 @@ final class LiveModel {
         var interval: Double
     }
 
-    /// Only tiles on screen are fetched. Each uncached frame costs the sim thread 10 to 20 ms, so only the main camera
-    /// runs at 20 fps: the other grid tiles get 5 fps and the thumbnails under the large view 4.
+    /// Fetch frames only for tiles on screen. Each new frame costs the sim thread 10 to 20 ms, so only the main camera
+    /// updates at 20 fps. The other grid tiles get 5 fps, and the thumbnails under the large view get 4 fps.
     private func request(for camera: String) -> FrameRequest? {
         guard visible, connected, cameras.contains(camera) else { return nil }
         let main = camera == focused
@@ -317,7 +317,7 @@ final class LiveModel {
         }
     }
 
-    /// JPEG to a decoded image, off the main thread.
+    /// Decode a JPEG into an image, off the main thread.
     nonisolated static func decode(_ data: Data) async -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
@@ -368,8 +368,8 @@ final class LiveModel {
         updateActivity()
     }
 
-    /// While connected and on screen, keep App Nap from stretching the 20 Hz loops (a stalled /cmd stream stops the
-    /// robot after 0.5 s).
+    /// While connected and on screen, stop App Nap from slowing the 20 Hz loops. If /cmd messages stop for 0.5 s, the
+    /// server stops the robot.
     private func updateActivity() {
         let wanted = connected && visible
         if wanted && activity == nil {
@@ -405,8 +405,8 @@ final class LiveModel {
     }
 }
 
-/// The first connected controller with sticks. Background events are on, so the stick drives while another window is
-/// in front.
+/// The first connected game controller with sticks. It still receives input while another window is in front, so you
+/// can drive without switching back to the app.
 @MainActor
 final class Gamepad {
     init() {
@@ -419,7 +419,7 @@ final class Gamepad {
 
     var name: String? { controller.map { $0.vendorName ?? "Gamepad" } }
 
-    /// The left stick, x to the right and y up.
+    /// The left stick position, with x to the right and y up.
     func stick() -> (x: Double, y: Double)? {
         guard let pad = controller?.extendedGamepad else { return nil }
         return (Double(pad.leftThumbstick.xAxis.value), Double(pad.leftThumbstick.yAxis.value))

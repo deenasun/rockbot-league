@@ -1,4 +1,4 @@
-"""Checkpoint inference through the navigation contract, with explicit fallback metrics."""
+"""Run a trained checkpoint as a planner the navigator can use, and count how often it falls back to the geometric planner."""
 
 import time
 

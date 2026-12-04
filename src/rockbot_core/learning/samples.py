@@ -1,10 +1,8 @@
-"""Every checkpoint's sampled chunks at fixed starts, as JSON a page can draw with a slider over training steps.
+"""Save every checkpoint's sampled plans for a few fixed starts as JSON, so a web page can draw them with a slider over training steps.
 
 uv run python -m rockbot_core.learning.samples runs/flow-v1 [runs/mse-v1 ...]
 
-Writes runs/<run>/samples.json: for the symmetric wrong-side start and the defender showcase start, the robot, ball,
-defender and goal, and for every checkpoint the sampled chunks in field coordinates (x, y, theta) and how many went
-left, right or into the ball. The noise is seeded the same way for every checkpoint.
+Writes runs/<run>/samples.json. It covers two starts: the symmetric wrong-side start and the defender showcase start. For each it records the robot, ball, defender and goal, and for every checkpoint the sampled plans in field coordinates (x, y, theta) plus how many went left, right or into the ball. Every checkpoint uses the same noise seed.
 """
 
 import argparse
@@ -29,7 +27,7 @@ from rockbot_core.planners.flow import FlowPlanner
 
 
 def fixed_starts():
-    """(name, scene, seed, state): the symmetric wrong-side start, and the defender showcase start once a world exists."""
+    """Return the starts to sample, as (name, scene, seed, state): the symmetric wrong-side start, plus the defender showcase start if the simulation is available."""
     starts = [("symmetric wrong_side", None, None, symmetric_start())]
     world = make_world()
     if world is not None:

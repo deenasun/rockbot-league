@@ -1,4 +1,4 @@
-"""Compare unchanged, fine-tuned and scratch policies on identical scenes and seeds."""
+"""Compare a policy as-is, after fine-tuning, and trained from scratch, all on the same scenes and seeds."""
 
 import argparse
 import json

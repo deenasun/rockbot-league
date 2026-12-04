@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Rockbot.app from the Swift package with the Command Line Tools alone (no Xcode).
+# Build Rockbot.app from the Swift package using only the Command Line Tools. Xcode is not needed.
 #   sh scripts/bundle.sh            -> build/Rockbot.app (release, ad-hoc signed)
 #   sh scripts/bundle.sh --install  -> also copy it to ~/Applications
 set -e
@@ -9,9 +9,9 @@ APP=build/Rockbot.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Rockbot" "$APP/Contents/MacOS/Rockbot"
-# The icon is drawn by the app itself (AppIconView), so it can't drift from the mark inside the app.
-# Redrawn only when its source changes: a fresh render differs by a few bytes, and the bundle's
-# signature covers the icon, so redrawing every time would make every build look new.
+# The app draws its own icon (AppIconView), so the icon always matches the logo inside the app.
+# It is redrawn only when its source changes. Each render differs by a few bytes, and the bundle's
+# signature includes the icon, so redrawing every time would make every build look like a new app.
 if [ ! -s build/AppIcon.icns ] || [ Sources/Rockbot/Icon.swift -nt build/AppIcon.icns ] || [ Sources/Rockbot/Theme.swift -nt build/AppIcon.icns ]; then
   rm -rf build/AppIcon.iconset
   "$APP/Contents/MacOS/Rockbot" --icon build/AppIcon.iconset
@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-# Ad-hoc signature: runs on this Mac; anyone else's Mac shows Open Anyway on first launch.
+# Ad-hoc signature: the app runs on this Mac. On anyone else's Mac, they must click Open Anyway the first time.
 codesign --force --sign - "$APP"
 echo "built $APP"
 if [ "$1" = "--install" ]; then

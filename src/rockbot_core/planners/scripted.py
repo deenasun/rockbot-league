@@ -1,9 +1,8 @@
-"""Scripted expert. It drives behind the ball, turns to face the aim point and pushes the ball in, replanning from the
-current state every PLAN_DT. It records the demonstrations and doubles as the Lab 4 style last-resort planner.
+"""The scripted expert. It drives behind the ball, turns to face the point it is aiming at, and pushes the ball in. It plans again from the current state every PLAN_DT.
 
-Each call builds a path (the robot, around the ball when the ball is in the way, a point behind the ball on the line
-from the aim point, the ball, and on past it), then drives a unicycle along it with pure pursuit for
-CHUNK_SIZE * WAYPOINT_DT seconds and returns its pose every WAYPOINT_DT.
+It produces the demonstrations the learned planners train on, and also serves as a last-resort planner in the style of Lab 4.
+
+Each call builds a path through these points: the robot, around the ball if the ball is in the way, a spot behind the ball on the line from the aim point, the ball, and on past it. It then simulates a two-wheeled robot following that path with pure pursuit (always steering toward a point a little way ahead on the path) for CHUNK_SIZE * WAYPOINT_DT seconds, and returns the robot's pose every WAYPOINT_DT.
 """
 
 import numpy as np
@@ -92,7 +91,7 @@ def clamp_inside(point):
 
 
 def wall_normal(point):
-    """Unit vector pointing away from the nearest wall."""
+    """Return a unit vector pointing away from the nearest wall."""
     step = 1e-3
     gradient = np.array(
         [
@@ -104,7 +103,7 @@ def wall_normal(point):
 
 
 def line_clear(start, end):
-    """No point between start and end sits deeper in a wall band than start does."""
+    """Return True if no point on the line from start to end is deeper inside a wall margin than start is."""
     limit = wall_depth(start) + 1e-6
     count = max(int(np.ceil(np.hypot(end[0] - start[0], end[1] - start[1]) / 0.02)), 1)
     for index in range(1, count + 1):
@@ -114,7 +113,7 @@ def line_clear(start, end):
 
 
 def clears(ball, aim, defender):
-    """The robot pushing the ball toward aim stays LINE_CLEARANCE from the defender, or the defender is behind it."""
+    """Return True if the robot can push the ball toward aim while staying LINE_CLEARANCE from the defender, or if the defender is behind it."""
     direction = unit(aim - ball)
     start = ball - CONTACT * direction
     if (defender - start) @ direction < 0:
@@ -131,7 +130,7 @@ def point_at(path, lengths, distance):
 
 
 def progress_along(path, lengths, point, progress, window):
-    """Arc length of the closest point on the path, searched only between progress and progress + window."""
+    """Find how far along the path the closest point to point is. Only the stretch from progress to progress + window is searched, so the robot never jumps far ahead or back."""
     best, best_distance = progress, np.inf
     for index in range(len(path) - 1):
         if lengths[index + 1] < progress or lengths[index] > progress + window:
@@ -147,8 +146,10 @@ def progress_along(path, lengths, point, progress, window):
 
 
 def detour(points, center, radius):
-    """Inserts a point, pushed out to just past radius, wherever a segment cuts within radius of center, the way the
-    Lab 8 planner pushed its waypoints off the cones."""
+    """Wherever a path segment passes within radius of center, add a point just outside radius so the path goes around.
+
+    This is the same trick the Lab 8 planner used to push its waypoints off the cones.
+    """
     points = [np.asarray(point, dtype=np.float64) for point in points]
     index = 0
     while index < len(points) - 1 and len(points) < 12:
@@ -169,8 +170,10 @@ def detour(points, center, radius):
 
 
 def steer(bearing, speed, turn_rate, reverse=False):
-    """Turn toward a point at the given bearing. Forward speed falls off as the bearing grows and is zero past
-    TURN_IN_PLACE, so a robot facing away turns in place first. With reverse, a point well behind is backed up to."""
+    """Steer toward a point at the given bearing (its angle relative to the robot's heading).
+
+    The bigger the bearing, the slower the robot drives forward. Past TURN_IN_PLACE it stops driving and only turns, so a robot facing away turns around first. With reverse set, the robot backs up to a point that is well behind it instead.
+    """
     if reverse and abs(bearing) > REVERSE_BEARING:
         rear = wrap_angle(bearing - np.pi)
         angular = np.clip(HEADING_GAIN * rear, -turn_rate, turn_rate)
@@ -186,7 +189,7 @@ def steer(bearing, speed, turn_rate, reverse=False):
 
 
 def limit(desired_linear, desired_angular, linear, angular):
-    """Acceleration limits from the last command, then the Burger's wheel limit, so the tracker can follow."""
+    """Limit how much the command can change from the last one, then apply the Burger's wheel speed limit, so the tracking controller can keep up."""
     linear = np.clip(
         desired_linear, linear - ACCELERATION * CONTROL_DT, linear + ACCELERATION * CONTROL_DT
     )
@@ -236,8 +239,10 @@ class ScriptedPlanner(Planner):
         return self.drive(robot, velocity, path, ball, defender_pose)
 
     def aim_point(self, ball, defender):
-        """A point in the goal. With the defender in the way, a point in the goal past it on the open side, or else a
-        point just past where the line from the ball touches a circle around the defender."""
+        """Pick the point in the goal to aim at.
+
+        If the defender is in the way, aim at the open side of the goal past it. If there is no open side, aim just past the point where a line from the ball grazes a circle around the defender.
+        """
         aim = np.array([AIM_X, np.clip(self.aim_offset, -AIM_LIMIT, AIM_LIMIT)])
         if defender is None or clears(ball, aim, defender):
             return aim
@@ -298,7 +303,7 @@ class ScriptedPlanner(Planner):
         return np.array(approach + [ball, ball + FAR * direction])
 
     def in_guide(self, robot, ball):
-        """The ball sits in the front guide."""
+        """Return True if the ball is in the robot's front guide."""
         dx, dy = ball - robot[:2]
         forward = np.cos(robot[2]) * dx + np.sin(robot[2]) * dy
         lateral = -np.sin(robot[2]) * dx + np.cos(robot[2]) * dy
@@ -307,16 +312,20 @@ class ScriptedPlanner(Planner):
         )
 
     def in_corridor(self, along, across, heading_error):
-        """Behind the ball and close to the line from the aim point through it. Close to the ball the robot must also
-        face along the line already, or it would reach the ball before it has turned."""
+        """Return True if the robot is behind the ball and close to the line from the aim point through the ball.
+
+        Near the ball, the robot must also already face along that line. Otherwise it would reach the ball before it finished turning.
+        """
         if self.mode in ("line", "push"):
             return along < -0.03 and abs(across) < 0.05 + 0.35 * -along
         lined_up = along < -(CONTACT + 0.1) or abs(heading_error) < np.deg2rad(30)
         return along < -0.05 and abs(across) < 0.03 + 0.25 * -along and lined_up
 
     def directions(self, ball, aim, defender):
-        """Directions to push the ball, best first: toward the aim point, toward the rest of the goal mouth when the aim
-        is in the goal, then turned from the aim in 5 degree steps up to 90."""
+        """List directions to push the ball, best first.
+
+        First comes the aim point, then the rest of the goal opening if the aim point is in the goal, then directions turned away from the aim in 5 degree steps, up to 90 degrees.
+        """
         candidates = [unit(aim - ball)]
         if goal_scored(aim):
             for y in sorted(np.linspace(-AIM_LIMIT, AIM_LIMIT, 7), key=lambda y: abs(y - aim[1])):
@@ -329,9 +338,10 @@ class ScriptedPlanner(Planner):
         ]
 
     def push_direction(self, robot, directions, defender):
-        """With the ball in the guide: the first direction within DRIBBLE_LIMIT of the heading, turned to at most
-        PUSH_HEADING from it, along which the robot can drive PUSH_REACH without going deeper into a wall band or
-        near the defender."""
+        """Pick a push direction while the ball is already in the guide.
+
+        Return the first candidate within DRIBBLE_LIMIT of the robot's heading, turned at most PUSH_HEADING away, along which the robot can drive PUSH_REACH without going deeper into a wall margin or near the defender.
+        """
         position = robot[:2]
         for direction in directions:
             error = wrap_angle(np.arctan2(direction[1], direction[0]) - robot[2])
@@ -351,8 +361,10 @@ class ScriptedPlanner(Planner):
         return None
 
     def approach_line(self, ball, directions, defender):
-        """The first direction whose line-up point behind the ball, and line from there to contact, stay out of the
-        wall bands and clear of the defender."""
+        """Pick a push direction before reaching the ball.
+
+        Return the first direction for which both the line-up point behind the ball and the drive from there to the ball stay out of the wall margins and clear of the defender.
+        """
         distance = self.approach + 0.08
         for direction in directions:
             behind = ball - distance * direction
@@ -368,7 +380,7 @@ class ScriptedPlanner(Planner):
         return directions[0]
 
     def around_ball(self, ball, direction, along, across):
-        """Points on a circle around the ball, from where the robot's tangent touches it to behind the ball."""
+        """Return points on a circle around the ball, starting where a line from the robot just touches the circle and ending behind the ball."""
         side = self.ball_side(ball, direction, along, across)
         return [clamp_inside(point) for point in self.arc(ball, direction, along, across, side)]
 
@@ -390,8 +402,10 @@ class ScriptedPlanner(Planner):
         return points
 
     def ball_side(self, ball, direction, along, across):
-        """The robot's own side of the ball-aim line. Roughly on the line in front of the ball, the episode's coin
-        decides once and the choice holds."""
+        """Return which side of the ball-to-aim line the robot should go around on: normally the side it is already on.
+
+        If the robot is in front of the ball and close to the line, the episode's random coin picks a side once, and the robot sticks with it.
+        """
         ambiguous = along > 0 and abs(across) < SIDE_BAND
         if ambiguous:
             if self.circle_side is None:
@@ -414,9 +428,10 @@ class ScriptedPlanner(Planner):
         )
 
     def drive(self, robot, velocity, path, ball, defender):
-        """Pure pursuit of a unicycle along the path from the robot's current pose and velocity. Where the next step
-        would take the footprint deeper into the margins the feasibility layer checks (walls, defender) or, unless
-        pushing, closer to the ball, it slides along the obstacle, and stops if even that is blocked."""
+        """Simulate the robot following the path with pure pursuit, starting from its current pose and speed.
+
+        If the next step would push the robot's outline deeper into a wall or defender margin, or closer to the ball when it is not pushing, the robot slides along the obstacle instead. If sliding is blocked too, it stops.
+        """
         pose = robot.copy()
         linear, angular = float(velocity[0]), float(velocity[1])
         pushing = self.mode in ("push", "line")
@@ -479,8 +494,10 @@ class ScriptedPlanner(Planner):
         return limit(desired_linear, desired_angular, linear, angular)
 
     def blocking(self, pose, next_pose, ball, defender, pushing):
-        """Unit vector away from whatever the step from pose to next_pose would push into, or None. A step may go
-        deeper by EDGE, or by a thousandth of its length, so sliding along an edge is not stopped by rounding."""
+        """Return a unit vector pointing away from whatever the step from pose to next_pose runs into, or None if it runs into nothing.
+
+        A step may go up to EDGE deeper, or a thousandth of its length, so rounding errors do not stop the robot from sliding along an edge.
+        """
         slack = EDGE + 0.001 * np.hypot(next_pose[0] - pose[0], next_pose[1] - pose[1])
         before = depths(pose, defender)
         after = depths(next_pose, defender)

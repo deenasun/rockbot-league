@@ -2,8 +2,8 @@ import AVFoundation
 import SwiftUI
 import RockbotKit
 
-/// Recorded episodes under data/raw, and one episode playing: every camera's mp4 follows one clock, so the videos,
-/// the slider and the map marker show the same instant.
+/// The recorded episodes under data/raw, and the one being played. Every camera's mp4 follows a single clock, so the
+/// videos, the slider and the map marker always show the same moment.
 @MainActor @Observable
 final class ReplayModel {
     let root: URL
@@ -29,7 +29,7 @@ final class ReplayModel {
     var episode: Episode? { episodes.first { $0.id == selection } }
     var duration: Double { max(episode?.meta.duration ?? 0, trajectory?.duration ?? 0) }
 
-    /// The section came on screen: list the episodes now and every few seconds while it stays.
+    /// Called when the section appears. Lists the episodes now, then again every few seconds while it stays on screen.
     func appear() {
         guard refresher == nil else { return }
         refresher = Task { [weak self] in
@@ -48,7 +48,7 @@ final class ReplayModel {
 
     func scan() async {
         let root = self.root
-        // Off the main thread: the first read of ~/Documents can wait on the system's folder-access prompt.
+        // Do this off the main thread. The first read of ~/Documents can wait on macOS's folder-access prompt.
         let found = await Task.detached { EpisodeLibrary.scan(root: root) }.value
         if found != episodes { episodes = found }
         scanned = true
@@ -108,7 +108,7 @@ final class ReplayModel {
         align(tolerance: .zero)
     }
 
-    /// Dragging the slider pauses; letting go resumes if it was playing.
+    /// Dragging the slider pauses playback. Letting go resumes it if it was playing.
     func seek(_ target: Double, final: Bool) {
         if playing {
             resumeAfterScrub = !final
@@ -139,7 +139,7 @@ final class ReplayModel {
             return
         }
         time = now
-        // Each video follows the clock; one that drifts more than a few frames is put back.
+        // Each video follows the clock. If one drifts more than a few frames off, move it back.
         for player in players.values where player.currentItem?.status == .readyToPlay {
             let end = player.currentItem?.duration.seconds ?? 0
             if now >= end { continue }

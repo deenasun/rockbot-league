@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import RockbotKit
 
-/// `Rockbot --snapshot <folder>` renders each screen off-screen to PNG with made-up data, so the layout can be checked
-/// without opening a window, taking focus, reaching the sim server, or reading a real recording.
+/// `Rockbot --snapshot <folder>` draws each screen with made-up data and saves it as a PNG. This lets you check the
+/// layout without opening a window, taking focus, connecting to the sim server or reading a real recording.
 @MainActor
 enum Snapshot {
     static let size = CGSize(width: 1320, height: 840)
@@ -98,7 +98,7 @@ enum Snapshot {
         print("snapshots in \(folder.path)")
     }
 
-    /// The window as the app draws it: the top bar over a section.
+    /// The whole window as the app draws it: the top bar above one section.
     static func window<Content: View>(_ section: AppSection, connected: Bool, @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 0) {
             TopBar(section: section, serverText: LiveModel.defaultServer, connected: connected, root: root, live: false,
@@ -111,7 +111,7 @@ enum Snapshot {
         .frame(width: size.width, height: size.height)
     }
 
-    /// Every size macOS asks for in an .iconset, for iconutil to pack into AppIcon.icns.
+    /// Every icon size macOS expects in an .iconset folder, which iconutil packs into AppIcon.icns.
     static func iconset(into folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for points in [16, 32, 128, 256, 512] {
@@ -128,7 +128,7 @@ enum Snapshot {
 
     static func render<V: View>(_ view: V, scale: CGFloat = 2, to url: URL) {
         let framed = view.environment(\.colorScheme, .dark)
-        // Dynamic NSColors resolve against the drawing appearance, not the SwiftUI color scheme.
+        // System colors that adapt to light and dark mode follow the drawing appearance, not SwiftUI's color scheme.
         NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
             let renderer = ImageRenderer(content: framed)
             renderer.scale = scale

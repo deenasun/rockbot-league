@@ -1,10 +1,8 @@
-"""Train the flow-matching planner, or its MSE control, on the zarr dataset.
+"""Train the flow-matching planner, or the MSE policy it is compared against, on the zarr dataset.
 
 uv run python -m rockbot_core.learning.train --dataset data/dataset/v1.zarr --policy-type flow --run-name flow-v1
 
-Logs train and validation loss to runs/<run-name>/ with rockbot_core.runlog, saves a checkpoint at every eval, evaluates
-it in the MuJoCo world once the sim and the runner exist, and rewrites the run's index.html dashboard. At the end it
-compares flow at flow_num_steps, flow at one step and (with --compare-checkpoint) MSE on the same seeds.
+Training and validation loss are logged to runs/<run-name>/ with rockbot_core.runlog. At every evaluation the script saves a checkpoint, tests it in the MuJoCo world if the simulation is available, and rewrites the run's index.html dashboard. At the end it compares, on the same seeds, the flow model with flow_num_steps sampling steps, the flow model with one step, and the MSE model if --compare-checkpoint is given.
 """
 
 import time
@@ -37,67 +35,67 @@ from rockbot_core.runlog.run import json_config_value
 
 @dataclass
 class TrainConfig:
-    # Initialize from a trained checkpoint, preserving its architecture and normalization.
+    # Start from a trained checkpoint, keeping its network shape and normalization.
     init_checkpoint: Path | None = None
-    # Zarr dataset written by rockbot_core.data.build_dataset.
+    # The zarr dataset written by rockbot_core.data.build_dataset.
     dataset: Path = Path("data/dataset/v1.zarr")
-    # The flow-matching planner, or its MSE control.
+    # Which policy to train: the flow-matching planner, or the MSE policy used for comparison.
     policy_type: PolicyType = "flow"
-    # Euler steps when sampling the flow policy (no effect for MSE).
+    # Sampling steps for the flow policy. Ignored for MSE.
     flow_num_steps: int = 10
-    # Rows per training step.
+    # Rows in each training batch.
     batch_size: int = 256
-    # AdamW learning rate, decayed to zero on a cosine.
+    # AdamW learning rate. It falls to zero along a cosine curve over training.
     lr: float = 3e-4
     # AdamW weight decay.
     weight_decay: float = 0.0
-    # Widths of the MLP's hidden layers.
+    # Sizes of the MLP's hidden layers.
     hidden_dims: tuple[int, ...] = (512, 512, 512)
-    # Width of the flow policy's sinusoidal time embedding.
+    # Size of the sine and cosine encoding of the flow policy's time input.
     time_dim: int = 32
-    # Predict waypoint positions as offsets from the robot's current position rather than in the ball-goal frame.
+    # Predict waypoints as offsets from where the robot is now, instead of positions in the ball-goal frame.
     relative_waypoints: bool = True
-    # Training steps.
+    # Number of training steps.
     total_steps: int = 20_000
-    # Steps between train loss logs.
+    # How often to log the training loss, in steps.
     log_interval: int = 100
-    # Steps between evals; each saves a checkpoint.
+    # How often to evaluate, in steps. Each evaluation saves a checkpoint.
     eval_interval: int = 2_000
-    # Fraction of source episodes held out for validation; an episode and its mirror stay together.
+    # Share of episodes held out for validation. An episode and its mirrored copy are always held out together.
     val_fraction: float = 0.1
-    # Closed-loop episodes per scene at every eval (0 skips them).
+    # Simulated episodes per scene at each evaluation. 0 skips them.
     eval_episodes_per_scene: int = 5
-    # First evaluation seed; the collection uses seeds below it.
+    # Seed of the first evaluation episode. Data collection uses seeds below this one.
     eval_seed: int = EVAL_SEED
-    # Scenes to evaluate; empty means every scene in scenes/.
+    # Scenes to evaluate. Leave empty for every scene in scenes/.
     eval_scenes: tuple[str, ...] = ()
-    # Rollouts filmed at every eval, as scene seed pairs.
+    # Episodes to film at each evaluation, as pairs of scene and seed.
     showcase: tuple[tuple[str, int], ...] = (
         ("wrong_side", EVAL_SEED),
         ("defender", EVAL_SEED),
         ("kickoff", EVAL_SEED),
     )
-    # Cameras side by side in the showcase videos: overhead, onboard, chase, broadcast.
+    # Camera views shown side by side in the showcase videos: overhead, onboard, chase or broadcast.
     video_cameras: tuple[str, ...] = ("overhead",)
-    # Width and height of each camera in the videos.
+    # Width and height of each camera view in the videos.
     video_size: tuple[int, int] = (320, 240)
-    # Scene of the start whose sampled chunks are drawn at every eval; empty: the symmetric wrong-side start.
+    # Scene of the start used for the sampled-plans figure at each evaluation. Leave empty for the symmetric wrong-side start.
     samples_scene: str = ""
     # Seed of that start.
     samples_seed: int = EVAL_SEED
-    # Chunks drawn in that figure.
+    # Number of plans drawn in that figure.
     num_samples: int = 32
-    # A checkpoint or run (usually the MSE control) to evaluate on the same seeds at the end.
+    # A checkpoint or run, usually the MSE policy, to evaluate on the same seeds at the end.
     compare_checkpoint: Path | None = None
-    # mps trains this MLP about three times faster than cpu on the M-series Mac; cpu is used where mps is missing.
+    # On an Apple silicon Mac, mps trains this MLP about three times faster than cpu. Falls back to cpu where mps is not available.
     device: str = "mps"
-    # Seed for the split, the weights and the batches.
+    # Random seed for the validation split, the starting weights and the batches.
     seed: int = 0
-    # Run folder name; default: <policy-type>-<date>-<time>.
+    # Run folder name. Defaults to <policy-type>-<date>-<time>.
     run_name: str | None = None
-    # Folder that holds the runs.
+    # Folder that holds all runs.
     runs_root: Path = Path("runs")
-    # Also mirror the run to wandb (needs `uv add wandb`).
+    # Also log the run to wandb. Needs `uv add wandb`.
     wandb: bool = False
 
 
@@ -131,7 +129,7 @@ def make_checkpoint(policy, normalizer, config, step):
 
 
 def validation_metrics(policy, val_set, normalizer, config, noise, t):
-    """Loss with fixed noise and times, so it is comparable across evals, and the mean waypoint error in meters."""
+    """Return the validation loss and the average waypoint error in meters. The loss uses fixed noise and times, so it can be compared from one evaluation to the next."""
     metrics = {}
     targets = normalizer.denormalize_action(val_set.actions.cpu().numpy())
     with torch.no_grad():
@@ -162,7 +160,7 @@ def comparison_entries(checkpoint, flow_num_steps):
 
 
 def initialize_policy(config, states, actions, device):
-    """Choose scratch initialization or fine-tuning without refitting saved statistics."""
+    """Build a new policy, or load one to fine-tune. When fine-tuning, keep the checkpoint's saved normalization instead of recomputing it."""
     if config.init_checkpoint is not None:
         from rockbot_core.planners.flow import load_policy
 

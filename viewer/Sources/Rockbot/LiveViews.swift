@@ -1,7 +1,7 @@
 import SwiftUI
 import RockbotKit
 
-/// What the Live screen shows, as plain values, so a snapshot can build one from sample data.
+/// Everything the Live screen shows, as plain values, so snapshots can fill it with sample data.
 struct LiveScreenState {
     var connected: Bool
     var info: SimInfo?
@@ -138,8 +138,9 @@ struct LiveControls: View {
     }
 }
 
-/// The camera tiles: a grid (click picks the main camera, double-click opens it large), or one large view with the
-/// rest as thumbnails underneath (click swaps, click the large view for the grid).
+/// The camera tiles, shown one of two ways. In the grid, a click picks the main camera and a double-click opens it
+/// large. In the large view, the other cameras are thumbnails underneath: click one to swap, or click the large view
+/// to go back to the grid.
 struct CameraGrid: View {
     var cameras: [String]
     var feeds: [String: CameraFeed]
@@ -262,7 +263,7 @@ struct CameraTile: View {
     }
 }
 
-/// The right column: the map, the readout, and mode and drive.
+/// The right column: the map, the state readout, and the mode and drive controls.
 struct LiveSide: View {
     var state: LiveScreenState
     var actions: LiveActions
@@ -351,7 +352,7 @@ struct ReadoutRow: View {
     }
 }
 
-/// A command against its limit: the bar grows left or right of center.
+/// Shows a command as a share of its limit, with a bar that grows left or right from the center.
 struct CommandBar: View {
     var label: String
     var value: Double

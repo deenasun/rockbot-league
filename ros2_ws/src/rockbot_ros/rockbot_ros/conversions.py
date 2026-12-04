@@ -1,4 +1,4 @@
-"""The only translation layer between generated messages and core dataclasses."""
+"""Convert between ROS messages and the rockbot_core data types. This is the only place that does so."""
 
 import math
 

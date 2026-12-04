@@ -1,7 +1,6 @@
-"""The simulated field: our TurtleBot3 Burger, the foam ball and an optional static defender, in MuJoCo.
+"""The simulated field in MuJoCo: our TurtleBot3 Burger, the foam ball, and an optional defender that does not move.
 
-World runs the physics at PHYSICS_DT, takes a body twist every CONTROL_DT like /cmd_vel, and returns the true
-FieldState. The robot's sensors, the named cameras and an overlay of planned waypoints hang off the same object.
+World runs the physics every PHYSICS_DT. Every CONTROL_DT it takes a forward speed and turning rate, like a /cmd_vel message, and returns the true FieldState. The same object also gives access to the robot's sensors, the named cameras and an overlay that draws planned waypoints.
 """
 
 import mujoco
@@ -39,7 +38,7 @@ CHASE_ELEVATION = -35.0
 CHASE_LEAD = 0.35
 CHASE_SIDE_ANGLE = (
     -25.0
-)  # over the robot's left shoulder, so the mast does not hide the ball in the guide
+)  # Over the robot's left shoulder, so the mast does not hide the ball in the guide.
 CHASE_TIME_CONSTANT = 0.5
 
 OVERLAY_COLORS = (
@@ -145,7 +144,7 @@ class World:
         return self.steps * CONTROL_DT
 
     def reset(self, scene=None, seed=None):
-        """Samples the scene's start from the seed; None keeps the current scene or seed."""
+        """Pick a start for the scene from the seed. Passing None keeps the current scene or seed."""
         if scene is not None:
             self.scene_name = scene
         if seed is not None:
@@ -155,7 +154,7 @@ class World:
         return self.place(self.start["robot"], self.start["ball"], self.start["defender"])
 
     def place(self, robot, ball, defender=None):
-        """Puts the robot, the ball and the defender (None parks it under the floor) at rest and restarts the clock."""
+        """Place the robot, the ball and the defender at rest and restart the clock. A defender of None is hidden under the floor."""
         mujoco.mj_resetData(self.model, self.data)
         x, y, heading = robot
         self.data.qpos[self.robot_qpos : self.robot_qpos + 7] = [
@@ -181,7 +180,7 @@ class World:
             self.data.mocap_pos[self.defender_mocap] = PARKED
         for _ in range(SETTLE_STEPS):
             mujoco.mj_step(self.model, self.data)
-        # the contacts have settled: start from rest, encoders at zero, clock at zero
+        # Once the contacts have settled, start from rest with the encoders and the clock at zero.
         self.data.qvel[:] = 0.0
         self.data.qpos[self.wheel_qpos] = 0.0
         self.data.time = 0.0
@@ -196,7 +195,7 @@ class World:
         return state
 
     def step(self, linear, angular):
-        """Applies the body twist, clamped to the Burger's limits, for CONTROL_DT and returns the true state."""
+        """Drive at the given forward speed and turning rate, clipped to the Burger's limits, for CONTROL_DT, and return the true state."""
         from rockbot_core.motion.diff_drive import saturate
 
         linear, angular = saturate(float(linear), float(angular))
@@ -241,7 +240,7 @@ class World:
         )
 
     def observe(self):
-        """The true state with overhead-tracker noise on every pose, a stand-in for field_tracker."""
+        """Return the true state with overhead-camera noise added to every pose, standing in for field_tracker."""
         state = self.state()
         state.robot = self.noisy_pose(state.robot)
         state.ball = state.ball + self.rng.normal(0.0, TRACKER_POSITION_NOISE, 2)
@@ -260,11 +259,16 @@ class World:
     def scored(self):
         return goal_scored(self.data.qpos[self.ball_qpos : self.ball_qpos + 2])
 
-    # sensors
+    # Sensors.
 
     def sensors(self):
-        """odom (x, y, theta) integrated from the encoders, imu (gyro z, accel x, accel y) averaged over the last
-        control step, wheel_positions (left, right) in radians at 4096 ticks a turn, and the 360-ray scan."""
+        """Return the robot's sensor readings:
+
+        - odom: (x, y, theta) integrated from the wheel encoders
+        - imu: (gyro z, accel x, accel y), averaged over the last control step
+        - wheel_positions: (left, right) in radians, with 4096 encoder ticks per turn
+        - the 360-ray LiDAR scan
+        """
         imu = self.imu_mean + self.rng.normal(0.0, [GYRO_NOISE, ACCEL_NOISE, ACCEL_NOISE])
         return {
             "odom": self.odometry.copy(),
@@ -297,8 +301,10 @@ class World:
         self.odometry[2] = wrap_angle(self.odometry[2])
 
     def scan(self):
-        """360 ranges, one a degree counterclockwise from the robot's heading, inf where nothing is in range. The
-        LDS-01 scans 0.18 m up, above the 0.10 m walls and the ball, so on this field it sees the defender."""
+        """Return 360 LiDAR distances, one per degree counterclockwise from the robot's heading, with inf where nothing is in range.
+
+        The LDS-01 sensor scans at 0.18 m above the floor, over the 0.10 m walls and the ball, so on this field it sees the defender but not the walls or the ball.
+        """
         origin = self.data.site_xpos[self.lidar_site].copy()
         rotation = self.data.site_xmat[self.lidar_site].reshape(3, 3)
         directions = self.ray_directions @ rotation.T
@@ -322,7 +328,7 @@ class World:
         ranges[(geoms < 0) | (ranges < LIDAR_RANGE[0]) | (ranges > LIDAR_RANGE[1])] = np.inf
         return ranges
 
-    # cameras
+    # Cameras.
 
     def chase_target(self):
         x, y, heading = self.state().robot
@@ -349,7 +355,7 @@ class World:
         return self.renderers[(width, height)]
 
     def render(self, camera, width=None, height=None, overlay=True):
-        """An RGB frame, uint8 (height, width, 3), from one of the named cameras."""
+        """Render an RGB frame, uint8 with shape (height, width, 3), from one of the named cameras."""
         if camera not in CAMERAS:
             raise ValueError(f"unknown camera {camera!r}; cameras: {', '.join(CAMERAS)}")
         renderer = self.renderer(width or self.render_size[0], height or self.render_size[1])
@@ -359,7 +365,7 @@ class World:
         return renderer.render()
 
     def set_overlay(self, plans, colors=None):
-        """Waypoint chunks, each (CHUNK_SIZE, 3) in the field frame, drawn as markers in every render; None clears."""
+        """Set the plans to draw as markers in every render. Each is (CHUNK_SIZE, 3) in field coordinates. Pass None to clear them."""
         self.overlay = (
             [] if plans is None else [np.asarray(plan, np.float64).reshape(-1, 3) for plan in plans]
         )

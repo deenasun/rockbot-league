@@ -1,4 +1,4 @@
-"""Shared geometry in meters, centered on the field with x toward the goal and y left."""
+"""Field and robot measurements shared by all the code. Units are meters. The origin is the center of the field, +x points toward the goal and +y points left."""
 
 import math
 from dataclasses import dataclass, replace
@@ -18,13 +18,13 @@ WHEEL_SEPARATION = 0.160
 MAX_LINEAR = 0.22
 MAX_ANGULAR = 2.84
 ROBOT_RADIUS = (
-    0.105  # Planning circle around the wheel axle; the ball sits ROBOT_RADIUS + BALL_RADIUS ahead.
+    0.105  # Planning circle around the wheel axle. A ball touching the robot is ROBOT_RADIUS + BALL_RADIUS ahead.
 )
-SAFETY_RADIUS = 0.13  # Circle around the axle that contains the hull and the ball guide.
-LIDAR_X = -0.032  # The LiDAR's center along the robot's x axis, measured from the wheel axle.
+SAFETY_RADIUS = 0.13  # Circle around the axle containing the whole robot and its ball guide.
+LIDAR_X = -0.032  # LiDAR center along the robot's x axis from the wheel axle (negative: behind it).
 WALL_MARGIN = 0.01
 
-# Simulation marker layout.
+# Where the ArUco markers sit in the simulation.
 TAG_DICTIONARY = "DICT_4X4_50"
 CORNER_TAG_IDS = (0, 1, 2, 3)
 CORNER_TAG_POSITIONS = np.array([[-0.92, -0.67], [0.92, -0.67], [0.92, 0.67], [-0.92, 0.67]])
@@ -76,7 +76,7 @@ class FieldState:
 
 
 def to_field_state(state):
-    """Convert the navigation state to the array representation used by policy and simulation."""
+    """Convert a navigation `State` into the array that the policy and the simulation use."""
     return FieldState(
         time=state.stamp,
         robot=np.array([state.robot.x, state.robot.y, state.robot.theta]),
@@ -95,7 +95,7 @@ def to_field_state(state):
 
 
 def from_field_state(state):
-    """Convert a policy or simulation state to a navigation state in meters."""
+    """Convert the policy and simulation array back into a navigation `State`, in meters."""
     from .types import Pose2D, State
 
     goal = canonical_goal() if state.goal is None else tuple(tuple(post) for post in state.goal)
@@ -121,7 +121,7 @@ def wrap_angle(angle):
 
 
 def goal_heading(ball, goal=None):
-    """Heading from the ball to measured goal posts or a supplied goal center."""
+    """Return the direction from the ball to the goal, using the measured goal posts or the given goal center."""
     center = GOAL_CENTER if goal is None else np.asarray(goal)
     if center.ndim == 2:
         center = center.mean(axis=0)
@@ -130,7 +130,7 @@ def goal_heading(ball, goal=None):
 
 
 def to_ball_goal_frame(poses, ball, goal=None):
-    """Translate to the ball and rotate x toward the goal, preserving distances."""
+    """Move the origin to the ball and turn the axes so +x points at the goal. Distances do not change."""
     poses = np.asarray(poses, dtype=np.float64)
     heading = goal_heading(ball, goal)
     cos, sin = np.cos(heading), np.sin(heading)
@@ -157,7 +157,7 @@ def from_ball_goal_frame(poses, ball, goal=None):
 
 
 def goal_geometry(goal):
-    """Return the right post, unit tangent, outward normal and width of the mouth."""
+    """Describe the goal opening: its right post, a unit vector along the goal line, a unit vector pointing out of the field, and its width."""
     posts = np.asarray(goal, dtype=float)
     if posts.shape != (2, 2) or not np.isfinite(posts).all():
         raise ValueError("two finite goal posts required")
@@ -172,7 +172,7 @@ def goal_geometry(goal):
 
 
 def goal_scored(ball, goal=None, ball_radius=BALL_RADIUS):
-    """Whether the full ball is beyond the goal line and between the posts."""
+    """Return True when the whole ball is past the goal line and between the posts."""
     a, tangent, normal, width = goal_geometry(canonical_goal() if goal is None else goal)
     offset = np.asarray(ball)[:2] - a
     depth, along = offset @ normal, offset @ tangent
@@ -182,7 +182,7 @@ def goal_scored(ball, goal=None, ball_radius=BALL_RADIUS):
 def inside_field(
     point, margin=0.0, goal=None, *, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH
 ):
-    """Check wall and post clearance for a circle with the given radius."""
+    """Check that a circle with the given radius stays clear of the walls and the goal posts."""
     x, y = point[:2]
     if (
         not math.isfinite(x)

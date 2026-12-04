@@ -8,7 +8,7 @@ struct RockbotApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
-        // Headless modes: draw the icon or the screens to PNG and exit before any window opens.
+        // Modes with no window: draw the icon or the screens to PNG files and exit before any window opens.
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--icon") {
             let folder = arguments.dropFirst(index + 1).first ?? "AppIcon.iconset"
@@ -39,8 +39,8 @@ struct RockbotApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Run unbundled (swift run), the process would otherwise start as a background tool with no Dock icon.
-        // Never call NSApp.activate here: a window that takes focus at launch eats whatever is being typed elsewhere.
+        // Without this, running outside an app bundle (swift run) starts a background process with no Dock icon.
+        // Don't call NSApp.activate here: a window that grabs focus at launch swallows whatever you are typing elsewhere.
         NSApp.setActivationPolicy(.regular)
         NSApp.appearance = NSAppearance(named: .darkAqua)
     }
@@ -69,7 +69,7 @@ final class AppModel {
         root = Workspace.root()
         replay = ReplayModel(root: root)
         runs = RunsModel(root: root)
-        // ROCKBOT_SECTION=replay or runs opens that section first.
+        // Set ROCKBOT_SECTION=replay or ROCKBOT_SECTION=runs to open that section first.
         if let name = ProcessInfo.processInfo.environment["ROCKBOT_SECTION"], let section = AppSection(rawValue: name) {
             self.section = section
         }
@@ -83,7 +83,7 @@ final class AppModel {
         apply()
     }
 
-    /// The window was minimized or the app hidden (false), or is back (true).
+    /// Called with false when the window is minimized or the app is hidden, and with true when it comes back.
     func setWindowShown(_ shown: Bool) {
         windowShown = shown
         apply()
@@ -98,7 +98,7 @@ final class AppModel {
     private func installMonitors() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             let used = MainActor.assumeIsolated { () -> Bool in
-                // Typing in a field (the server address, the seed) is left alone.
+                // Leave keys alone while the user types in a text field, such as the server address or the seed.
                 guard let self, !(event.window?.firstResponder is NSText) else { return false }
                 return self.handle(event)
             }
@@ -141,7 +141,7 @@ struct RootView: View {
                 case .runs: RunsContainer(model: model.runs)
                 }
             }
-            // The title bar is hidden; the top bar takes its strip, beside the window buttons.
+            // The title bar is hidden, and the app's top bar takes its place next to the window buttons.
             .ignoresSafeArea(.container, edges: .top)
         }
         .background(Theme.background)
@@ -164,7 +164,7 @@ struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // Room for the window's buttons, which sit on this bar.
+            // Leave room for the window's close, minimize and zoom buttons, which sit on this bar.
             if live { Color.clear.frame(width: 66, height: 1) }
             AppMark(size: 20)
             Text("Rockbot").font(Fonts.ui(13, .semibold)).foregroundStyle(Theme.text)
@@ -194,7 +194,7 @@ struct TopBar: View {
     }
 }
 
-/// The empty parts of the top bar move the window, as a title bar would.
+/// Dragging an empty part of the top bar moves the window, like a title bar.
 struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
         override var mouseDownCanMoveWindow: Bool { true }

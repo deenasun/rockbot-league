@@ -17,7 +17,7 @@ class ConfiguredNode(Node):
 
 
 def run(node_type, args=None):
-    # Keep the context alive through Ctrl-C cleanup so stop() can publish zero.
+    # Keep ROS running while Ctrl-C cleanup happens, so stop() can still send a zero-speed command.
     rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
     node = None
     try:

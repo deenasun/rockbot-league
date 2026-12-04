@@ -1,8 +1,6 @@
-"""One interface for every planner (scripted, flow, mse, and later the language model).
+"""The interface every planner implements: scripted, flow, MSE, and later the language model.
 
-plan() reads a FieldState and returns the next CHUNK_SIZE waypoints, spaced WAYPOINT_DT apart,
-as an array of shape (CHUNK_SIZE, 3) holding x, y, theta in the field frame.
-The first waypoint is where the robot should be WAYPOINT_DT seconds from state.time.
+plan() takes a FieldState and returns the next CHUNK_SIZE waypoints, WAYPOINT_DT seconds apart. The result is an array of shape (CHUNK_SIZE, 3) holding x, y and heading in field coordinates. The first waypoint is where the robot should be WAYPOINT_DT seconds after state.time.
 """
 
 import numpy as np
@@ -20,7 +18,7 @@ class Planner:
         raise NotImplementedError
 
     def plan_samples(self, state: FieldState, count: int) -> np.ndarray:
-        """Several candidate chunks, shape (count, CHUNK_SIZE, 3). Deterministic planners repeat one."""
+        """Return several candidate plans, shape (count, CHUNK_SIZE, 3). A planner without randomness returns the same plan count times."""
         return np.repeat(self.plan(state)[None], count, axis=0)
 
 

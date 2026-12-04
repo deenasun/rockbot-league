@@ -14,7 +14,7 @@ public enum SimError: LocalizedError, Equatable {
     }
 }
 
-/// The live viewer protocol of rockbot_core/sim/server.py: JSON over plain HTTP on 127.0.0.1.
+/// Talks to the live sim server in rockbot_core/sim/server.py, which sends JSON over plain HTTP on 127.0.0.1.
 public final class SimClient: Sendable {
     public let base: URL
     private let session: URLSession
@@ -50,7 +50,7 @@ public final class SimClient: Sendable {
         return state
     }
 
-    /// The latest JPEG from one camera.
+    /// Fetch the latest JPEG from one camera.
     public func frame(camera: String, width: Int? = nil, height: Int? = nil) async throws -> Data {
         var query = [URLQueryItem(name: "camera", value: camera)]
         if let width { query.append(URLQueryItem(name: "width", value: String(width))) }

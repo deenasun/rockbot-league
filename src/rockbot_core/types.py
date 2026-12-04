@@ -1,4 +1,4 @@
-"""ROS-free contracts. Positions are meters, angles radians, times seconds."""
+"""Plain data types shared by all the code, with no ROS dependency. Positions are in meters, angles in radians and times in seconds."""
 
 import math
 from dataclasses import dataclass
@@ -40,7 +40,7 @@ class State:
     reason: str = ""
     frame: str = "field"
     robot_observed_pose: Pose2D | None = None
-    robot_velocity: tuple[float, float] = (0.0, 0.0)  # Body linear and angular velocity.
+    robot_velocity: tuple[float, float] = (0.0, 0.0)  # Forward speed (m/s) and turning rate (rad/s).
     defender: tuple[float, float] | None = None
     robot_observed_stamp: float | None = None
     ball_observed_stamp: float | None = None
@@ -95,7 +95,7 @@ class Trajectory:
 @dataclass(frozen=True)
 class Scan:
     stamp: float
-    points: tuple[tuple[float, float], ...]  # Hits in base coordinates at scan time.
+    points: tuple[tuple[float, float], ...]  # Obstacle points relative to the robot, where it was when the scan was taken.
     valid: bool = True
 
 
@@ -108,8 +108,8 @@ class Command:
 
 @dataclass(frozen=True)
 class Limits:
-    field_width: float = FIELD_LENGTH  # Extent along x (toward the goal).
-    field_height: float = FIELD_WIDTH  # Extent along y.
+    field_width: float = FIELD_LENGTH  # Size along x, toward the goal.
+    field_height: float = FIELD_WIDTH  # Size along y.
     robot_radius: float = SAFETY_RADIUS
     margin: float = WALL_MARGIN
     max_linear: float = MAX_LINEAR
@@ -135,7 +135,10 @@ class Limits:
             raise ValueError("field is smaller than the robot footprint")
 
     def contains(self, p: Pose2D, goal=None, footprint=True):
-        """Whether a circle of robot_radius plus margin (or only the center) clears the walls and posts."""
+        """Return True if the robot stays clear of the walls and posts.
+
+        The robot is a circle of robot_radius plus margin. With footprint=False, only its center point is checked.
+        """
         return math.isfinite(p.theta) and inside_field(
             (p.x, p.y),
             self.robot_radius + self.margin if footprint else 0.0,
@@ -146,7 +149,7 @@ class Limits:
         )
 
     def footprint_depths(self, p: Pose2D, goal=None, defender=None):
-        """(wall, defender) depths of the robot outline into their margins; see motion.feasibility."""
+        """Return how far the robot's outline reaches into the wall margin and the defender margin, as (wall, defender). See motion.feasibility."""
         from .motion.feasibility import footprint_depths
 
         return np.array(

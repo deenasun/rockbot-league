@@ -1,6 +1,6 @@
 import Foundation
 
-/// meta.json of a raw episode.
+/// The contents of a raw episode's meta.json.
 public struct EpisodeMeta: Hashable, Sendable {
     public var scene: String?
     public var seed: Int?
@@ -108,7 +108,7 @@ public struct EpisodeGroup: Identifiable, Hashable, Sendable {
 public enum EpisodeLibrary {
     public static let cameraOrder = ["overhead", "onboard", "chase", "broadcast"]
 
-    /// Every <root>/data/raw/<collection>/<scene>/episode_*/ that has a meta.json.
+    /// Find every <root>/data/raw/<collection>/<scene>/episode_*/ folder that has a meta.json.
     public static func scan(root: URL) -> [Episode] {
         var episodes: [Episode] = []
         for collection in Workspace.folders(in: Workspace.raw(root)) {
@@ -125,7 +125,7 @@ public enum EpisodeLibrary {
         return episodes
     }
 
-    /// Episodes grouped by collection, then scene, in folder order.
+    /// Group episodes by collection, then by scene, in folder order.
     public static func groups(_ episodes: [Episode]) -> [EpisodeGroup] {
         var groups: [EpisodeGroup] = []
         for episode in episodes {
@@ -138,7 +138,7 @@ public enum EpisodeLibrary {
         return groups
     }
 
-    /// The camera mp4s in the folder, in meta.json's order, then the usual order, then the rest by name.
+    /// The camera videos in the folder. They are sorted in meta.json's order first, then the usual camera order, then by name.
     static func videos(in folder: URL, cameras: [String]) -> [CameraVideo] {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let available = files.filter { $0.hasSuffix(".mp4") }.map { String($0.dropLast(4)) }
@@ -150,7 +150,7 @@ public enum EpisodeLibrary {
     }
 }
 
-/// trajectory.json: the robot, ball, defender and command rows at 10 Hz.
+/// The contents of trajectory.json: rows of robot, ball, defender and command at 10 Hz.
 public struct Trajectory: Hashable, Sendable {
     public var time: [Double]
     public var robot: [Pose]
@@ -172,9 +172,9 @@ public struct Trajectory: Hashable, Sendable {
     public var duration: Double { time.last ?? 0 }
     public var hasDefender: Bool { defender.contains { $0 != nil } }
 
-    /// Columns ({"time": [...], "robot": [[x, y, th], ...], ...}) or a list of row objects; rows with no robot pose
-    /// are dropped, a missing time column means 10 Hz. Times count from the first row, because video frame 0 is row 0
-    /// and a recording started mid-episode carries the sim's clock.
+    /// Reads either columns ({"time": [...], "robot": [[x, y, th], ...], ...}) or a list of row objects. Rows with no
+    /// robot pose are dropped, and a missing time column means 10 Hz. Times are counted from the first row, because video
+    /// frame 0 is row 0, and a recording started partway through a run carries the sim's clock.
     public init?(json data: Data) {
         guard let parsed = JSON.parse(data) else { return nil }
         var columns: [String: Any]
@@ -228,7 +228,7 @@ public struct Trajectory: Hashable, Sendable {
         public var command: Twist
     }
 
-    /// The state at time t, interpolated between the two rows around it.
+    /// The state at time t, blended between the rows just before and after it.
     public func sample(at t: Double) -> Sample? {
         guard !robot.isEmpty else { return nil }
         if t <= time[0] || robot.count == 1 {

@@ -1,4 +1,4 @@
-"""Goal-line crossing and honest aggregation of the saved-start experiments."""
+"""Detect when the ball crosses the goal line, and summarize results from the saved starting positions without leaving out failed or missing runs."""
 
 import math
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Source this in EACH lab workstation terminal. Does not modify ~/.bashrc.
+# Source this in every lab workstation terminal you open. It does not change ~/.bashrc.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   echo 'Run: source scripts/lab_env.sh' >&2
   exit 1

@@ -1,4 +1,4 @@
-"""Versioned episode recording and the training windows cut from recorded robot episodes."""
+"""Record robot episodes to versioned files and cut them into training windows."""
 
 import json
 from dataclasses import asdict
@@ -72,7 +72,10 @@ class EpisodeWriter:
 
 
 class EpisodeCapture:
-    """Downsample valid observations without dropping brief invalid transitions."""
+    """Decide which observations to save.
+
+    Valid observations are saved only when `sample` is called, which thins them out. Invalid ones are saved right away, so even a short dropout shows up in the recording.
+    """
 
     def __init__(self, writer):
         self.writer = writer
@@ -93,7 +96,7 @@ def read_episode(path):
     if not lines or lines[0].get("type") != "metadata":
         raise ValueError(f"{path}: unsupported episode format")
     if lines[0].get("schema_version") != 2:
-        # Version 1 used a corner origin and had no camera-observed stamps.
+        # Version 1 put the origin at a field corner and did not record when the camera saw each object.
         raise ValueError(f"{path}: episode format {lines[0].get('schema_version')} is not 2")
     states = [state_from_dict(row["state"]) for row in lines if row["type"] == "sample"]
     if any(b.stamp <= a.stamp for a, b in pairwise(states)):
@@ -107,7 +110,7 @@ def read_episode(path):
 
 
 def build_windows(states, max_gap=0.25):
-    """Feature rows and observed-pose targets from one recorded robot episode."""
+    """Turn one recorded robot episode into model inputs and the poses the camera actually saw, which serve as targets."""
     times = np.array([s.stamp for s in states])
     if not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
         raise ValueError("episode times must be finite and strictly increasing")

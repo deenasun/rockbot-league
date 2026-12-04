@@ -1,8 +1,8 @@
 import Foundation
 
-/// Free drive in the style of turtlebot3_teleop_key: w and x step the linear speed by 0.01 m/s, a and d step the turn
-/// rate by 0.1 rad/s, s or space stops, all clamped to the Burger's limits. Arrow keys drive while held, and a
-/// gamepad's left stick drives while pushed and stops when let go.
+/// Manual driving in the style of turtlebot3_teleop_key. w and x change the forward speed by 0.01 m/s, a and d change
+/// the turning rate by 0.1 rad/s, and s or space stops. Speeds stay within the Burger's limits. The arrow keys drive
+/// only while held, and a gamepad's left stick drives while pushed and stops when released.
 public struct Teleop: Hashable, Sendable {
     public static let linearStep = 0.01
     public static let angularStep = 0.1
@@ -13,7 +13,7 @@ public struct Teleop: Hashable, Sendable {
     public enum Key: Sendable {
         case faster, slower, left, right, stop
 
-        /// The teleop_key letter for a typed character.
+        /// The teleop_key command for a typed character.
         public init?(character: String) {
             switch character.lowercased() {
             case "w": self = .faster
@@ -62,12 +62,12 @@ public struct Teleop: Hashable, Sendable {
         applyArrows(arrow)
     }
 
-    /// The window lost the keyboard: nothing is held any more.
+    /// The window lost keyboard focus, so treat every key as released.
     public mutating func releaseAll() {
         for arrow in held { release(arrow) }
     }
 
-    /// The left stick, x to the right and y up, each in -1...1.
+    /// The left stick position, with x to the right and y up, each in -1...1.
     public mutating func stick(x: Double, y: Double) {
         if (x * x + y * y).squareRoot() > Teleop.deadZone {
             linear = Teleop.clamp(y * Field.maxLinear, Field.maxLinear)

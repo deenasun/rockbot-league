@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A dark simulator palette: near-black panels, one cyan accent, and a fixed color for each thing on the field so the
-/// map, the charts and the camera labels agree.
+/// The app's dark color palette: near-black panels, one cyan accent, and a fixed color for each object on the field,
+/// so the map, the charts and the camera labels all use the same colors.
 enum Theme {
     static let background = hex(0x0a0d11)
     static let panel = hex(0x10141a)
@@ -41,7 +41,7 @@ enum Fonts {
     static func ui(_ size: CGFloat = 12, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
 
-/// Small mono capitals naming a panel or a value.
+/// A small label in monospaced capitals that names a panel or a value.
 struct Eyebrow: View {
     var text: String
     var color: Color = Theme.muted
@@ -55,7 +55,7 @@ struct Eyebrow: View {
     }
 }
 
-/// A titled block of a side column.
+/// A block with a title in a side column.
 struct Panel<Content: View, Accessory: View>: View {
     var title: String
     @ViewBuilder var accessory: Accessory
@@ -127,7 +127,7 @@ struct SegmentItem: Identifiable, Hashable {
     var enabled = true
 }
 
-/// A row of joined buttons, one selected. Pure SwiftUI, so it draws the same in the app and in snapshots.
+/// A row of joined buttons with one selected. It uses only SwiftUI, so it looks the same in the app and in snapshots.
 struct Segmented: View {
     var items: [SegmentItem]
     var selected: String?
@@ -165,8 +165,8 @@ struct Segmented: View {
     }
 }
 
-/// A pop-up choice. In the app it is a native menu; in snapshots, where native controls draw as placeholders, it is
-/// the same box with the current value.
+/// A pop-up menu. In the app it is a native macOS menu. Snapshots can't draw native controls, so there it is a box
+/// showing the current value.
 struct Dropdown: View {
     var title: String
     var items: [SegmentItem]
@@ -204,7 +204,7 @@ struct Dropdown: View {
     }
 }
 
-/// A text field in the app's style; in snapshots, its text.
+/// A text field in the app's style. In snapshots, just its text.
 struct FieldBox: View {
     var text: String
     var live: Bool
@@ -239,7 +239,7 @@ struct FieldBox: View {
     }
 }
 
-/// A scrubbing bar: a track, the played part, markers (the goal), and a knob. Drag anywhere to seek.
+/// A timeline bar with a track, the part already played, markers such as the goal, and a knob. Drag anywhere to jump.
 struct Timeline: View {
     var time: Double
     var duration: Double
@@ -275,7 +275,7 @@ struct Timeline: View {
     }
 }
 
-/// How 4:3 camera tiles fill a space: the column count that makes them largest (2x2 for four, 3+2 for five).
+/// Lays out 4:3 camera tiles using the number of columns that makes them largest, such as 2x2 for four or 3+2 for five.
 enum TileLayout {
     static func columns(_ count: Int, in size: CGSize, gap: CGFloat) -> Int {
         guard count > 1 else { return 1 }
@@ -300,8 +300,8 @@ enum TileLayout {
 }
 
 extension View {
-    /// Takes exactly the offered space, top-aligned, and cuts off what does not fit. Snapshots have no scroll views,
-    /// and a frame with only a maximum grows to fit a taller child.
+    /// Fills exactly the space offered, aligned to the top, and cuts off anything that doesn't fit. Snapshots need this
+    /// because they have no scroll views, and a frame with only a maximum size would grow to fit a taller child.
     func topClipped() -> some View {
         frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
     }

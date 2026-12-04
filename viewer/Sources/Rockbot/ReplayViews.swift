@@ -230,8 +230,8 @@ struct Transport: View {
     }
 }
 
-/// The right column: the trajectory with the marker at the slider's time, the episode's meta.json, and the state at
-/// that time.
+/// The right column: the trajectory with a marker at the slider's time, the episode's meta.json, and the state at that
+/// time.
 struct ReplaySide: View {
     var state: ReplayScreenState
 

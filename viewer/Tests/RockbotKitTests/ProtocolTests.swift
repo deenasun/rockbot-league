@@ -28,7 +28,7 @@ import Testing
 }
 
 @Test func stateToleratesNullsAndNaN() throws {
-    // Python's json module writes numpy NaN as a bare NaN token.
+    // Python's json module writes numpy's NaN as a bare NaN, which isn't standard JSON.
     let json = """
     {"time": 1, "scene": "kickoff", "seed": 0, "mode": "drive", "paused": true, "recording": false, "scored": true,
      "robot": [0, 0, 0], "robot_velocity": [0, 0], "ball": [1.02, 0.0], "ball_velocity": [0, 0],

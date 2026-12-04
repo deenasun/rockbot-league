@@ -1,7 +1,6 @@
-"""The Burger's real footprint and how far it reaches into the margins around the walls, the goal and the defender.
+"""The Burger's real outline, and how far it reaches into the safety margins around the walls, the goal and the defender.
 
-The Navigator's validation (`rockbot_core.control.validate_trajectory`) and the scripted expert both use these depths. A move
-that starts inside a margin may still leave it: only going deeper is rejected.
+The Navigator's path check (`rockbot_core.control.validate_trajectory`) and the scripted expert both use these depths. A move that starts inside a margin is still allowed to leave it. Only moving deeper in is rejected.
 """
 
 import numpy as np
@@ -18,7 +17,7 @@ TOLERANCE = 0.1
 WALL_MARGIN = 0.01
 DEFENDER_MARGIN = 0.02
 
-# the Burger and its ball guide seen from above, x forward from the wheel axle: hull corners, wheel edges, guide tips
+# The Burger and its ball guide seen from above, with x pointing forward from the wheel axle: body corners, wheel edges and guide tips.
 FOOTPRINT = np.array(
     [
         [-0.102, -0.070],
@@ -31,19 +30,19 @@ FOOTPRINT = np.array(
         [-0.102, 0.070],
     ]
 )
-# the defender has no guide: its hull and wheels fit in a circle around a point behind its axle
+# The defender has no ball guide, so its body and wheels fit in a circle centered a little behind its axle.
 DEFENDER_OFFSET = -0.032
 DEFENDER_RADIUS = 0.11
 FOOTPRINT_RADIUS = np.max(np.hypot(FOOTPRINT[:, 0], FOOTPRINT[:, 1]))
 POSTS = np.array([[FIELD_LENGTH / 2, GOAL_WIDTH / 2], [FIELD_LENGTH / 2, -GOAL_WIDTH / 2]])
 
-# the scripted planner plans with a circle around the axle and center-to-center distances
+# The scripted planner treats the robot as a circle around the axle and measures center-to-center distances.
 PLAN_MARGIN = 0.02
 DEFENDER_CLEARANCE = 2 * ROBOT_RADIUS + 0.03
 
 
 def wall_distance(point):
-    """Distance from point to the nearest wall. The goal mouth is open and its posts are corners."""
+    """Return the distance from point to the nearest wall. The goal opening counts as open space, and its posts act as corners."""
     x, y = point[0], point[1]
     end = FIELD_LENGTH / 2
     mouth = GOAL_WIDTH / 2
@@ -56,12 +55,12 @@ def wall_distance(point):
 
 
 def wall_depth(point, margin=PLAN_MARGIN):
-    """How far a circle of ROBOT_RADIUS + margin around point reaches into the walls, 0 when clear (for planning)."""
+    """For planning: how far a circle of ROBOT_RADIUS + margin around point reaches into the walls, or 0 when it is clear."""
     return max(0.0, ROBOT_RADIUS + margin - wall_distance(point))
 
 
 def corners(pose):
-    """The footprint's corners in the field frame with the robot at pose."""
+    """Return the corners of the robot's outline in field coordinates, with the robot at pose."""
     cos, sin = np.cos(pose[2]), np.sin(pose[2])
     return np.stack(
         [
@@ -73,7 +72,7 @@ def corners(pose):
 
 
 def point_distance(polygon, points):
-    """Distance from each point to a convex polygon with counterclockwise corners, negative inside it."""
+    """Return the distance from each point to a convex polygon whose corners go counterclockwise. Points inside get a negative distance."""
     points = np.atleast_2d(points)
     edges = np.roll(polygon, -1, axis=0) - polygon
     relative = points[:, None, :] - polygon[None, :, :]
@@ -91,8 +90,10 @@ def point_distance(polygon, points):
 def wall_clearance(
     points, goal=None, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH
 ):
-    """Smallest gap between the footprint corners and the walls, the goal and its posts, negative where they overlap.
-    goal is the two observed posts; the canonical posts are used when it is None."""
+    """Return the smallest gap between the outline's corners and the walls, goal and posts. It is negative where they overlap.
+
+    goal holds the two measured post positions. When it is None, the standard post positions are used.
+    """
     x, y = points[:, 0], points[:, 1]
     posts = POSTS if goal is None else np.asarray(goal, dtype=np.float64)
     end = float(np.mean(posts[:, 0]))
@@ -121,8 +122,10 @@ def footprint_depths(
     width=FIELD_WIDTH,
     goal_depth=GOAL_DEPTH,
 ):
-    """(wall, defender): how far the footprint outline at pose reaches into the margin around the walls and goal
-    and into the margin around a defender circle, each 0 when clear. Used by the deployment validator."""
+    """Return (wall, defender): how far the outline at pose reaches into the margin around the walls and goal, and into the margin around the defender's circle. Each is 0 when clear.
+
+    The path check on the real robot uses this version.
+    """
     points = corners(pose)
     wall = max(0.0, margin - wall_clearance(points, goal, length, width, goal_depth))
     robot = 0.0
@@ -134,8 +137,10 @@ def footprint_depths(
 
 
 def depths(pose, defender=None):
-    """(wall, defender): how far the footprint at pose reaches into the margins around the walls and the defender,
-    each 0 when clear. A defender without a heading is taken as a larger circle around its axle."""
+    """Return (wall, defender): how far the outline at pose reaches into the margins around the walls and the defender. Each is 0 when clear.
+
+    If the defender's heading is unknown, it is treated as a larger circle around its axle.
+    """
     points = None
     wall = 0.0
     if wall_distance(pose) < FOOTPRINT_RADIUS + WALL_MARGIN:

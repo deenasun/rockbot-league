@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the recordings and runs live: ROCKBOT_ROOT, or ~/Documents/rockbot-league.
+/// The folder that holds the recordings and runs: ROCKBOT_ROOT if set, otherwise ~/Documents/rockbot-league.
 public enum Workspace {
     public static func root(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
         if let path = environment["ROCKBOT_ROOT"], !path.isEmpty {
@@ -13,7 +13,7 @@ public enum Workspace {
 
     public static func runs(_ root: URL) -> URL { root.appendingPathComponent("runs", isDirectory: true) }
 
-    /// The path with the home folder written as ~.
+    /// The path, with the home folder shortened to ~.
     public static func display(_ url: URL) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let path = url.path

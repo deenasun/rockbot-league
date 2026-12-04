@@ -1,4 +1,4 @@
-"""Overhead observations and bounded sensor-supported state publication."""
+"""Publish the game state from the overhead camera, filling short gaps with the robot's odometry and IMU."""
 
 import cv2
 from cv_bridge import CvBridge, CvBridgeError

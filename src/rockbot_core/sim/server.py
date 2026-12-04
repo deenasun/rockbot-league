@@ -1,14 +1,16 @@
-"""Live simulator for the viewer: runs the world in real time in a background thread and serves JSON and JPEG frames
-over plain HTTP on 127.0.0.1.
+"""The live simulator behind the viewer app. It runs the world in real time on a background thread and serves JSON and JPEG frames over plain HTTP on 127.0.0.1.
 
     uv run python -m rockbot_core.sim.server --port 8765 --scene kickoff --seed 0
 
-Modes: drive (POST /cmd, zeroed 0.5 s after the last one), autopilot (Pilot with the scripted expert) and policy (Pilot
-with a FlowPlanner checkpoint, whose sampled chunks /state reports). The viewer app is the client (viewer/README.md).
-Recordings go to data/raw/teleop and checkpoints are listed from runs/, both in the repo wherever the server starts.
+There are three modes:
 
-One thread owns the world. On macOS an OpenGL context stays locked to the first thread that renders with it, so the
-HTTP threads never touch the world: they hand the sim thread a job and wait for its answer.
+- drive: you send commands with POST /cmd. The robot stops if no command arrives for 0.5 s.
+- autopilot: the scripted expert drives.
+- policy: a FlowPlanner checkpoint drives, and /state reports the plans it sampled.
+
+The viewer app is the client; see viewer/README.md. Recordings go to data/raw/teleop and checkpoints are listed from runs/. Both paths are in the repo, whichever directory the server starts from.
+
+Only one thread touches the world. On macOS, an OpenGL context stays tied to the first thread that renders with it, so the HTTP threads never use the world directly. Instead they hand a job to the sim thread and wait for the answer.
 """
 
 import argparse
@@ -54,8 +56,10 @@ def as_list(array):
 
 
 def make_pilot(mode, checkpoint=None):
-    """The Pilot for a mode: None for drive, the scripted expert for autopilot, a flow checkpoint for policy. A relative
-    checkpoint path that is not in the working directory is looked up in the repo."""
+    """Return the Pilot for a mode: None for drive, the scripted expert for autopilot, or a flow checkpoint for policy.
+
+    If a relative checkpoint path is not found in the working directory, it is looked up in the repo.
+    """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     if mode == "drive":
@@ -80,7 +84,7 @@ def make_pilot(mode, checkpoint=None):
 
 
 class Simulation:
-    """The world, its mode and its recorder, owned by the sim thread, which steps in real time and runs requests."""
+    """Holds the world, its mode and its recorder. Only the sim thread uses them: it steps the world in real time and runs requests."""
 
     def __init__(
         self, scene="kickoff", seed=0, size=(640, 480), raw_root=RAW_ROOT, runs_root=RUNS_ROOT
@@ -112,7 +116,7 @@ class Simulation:
         self.score_time = None
         self.world.set_overlay(None)
 
-    # the sim thread
+    # The sim thread.
 
     def start(self):
         self.running = True
@@ -127,7 +131,7 @@ class Simulation:
             self.thread.join(timeout=2)
 
     def call(self, function, *arguments):
-        """Runs function on the sim thread and returns its result, or raises its error here."""
+        """Run function on the sim thread and return its result. If it raises, raise the same error here."""
         job = {"function": function, "arguments": arguments, "done": threading.Event()}
         self.jobs.put(job)
         self.wake.set()
@@ -144,7 +148,7 @@ class Simulation:
                 job = self.jobs.get()
                 try:
                     job["result"] = job["function"](*job["arguments"])
-                except Exception as error:  # noqa: BLE001 -- return job errors to the requesting thread.
+                except Exception as error:  # noqa: BLE001 -- pass any error back to the thread that asked.
                     job["error"] = error
                 job["done"].set()
             if time.monotonic() >= next_tick:
@@ -184,7 +188,7 @@ class Simulation:
         ):
             self.stop_recording()
 
-    # recording
+    # Recording.
 
     def start_recording(self):
         folder = self.raw_root / "teleop" / self.world.scene_name
@@ -210,7 +214,7 @@ class Simulation:
         self.recorder = None
         return str(folder)
 
-    # requests; everything below except info and frame runs on the sim thread through call
+    # Requests. Everything below except info and frame runs on the sim thread through call.
 
     def info(self):
         checkpoints = sorted(str(path) for path in self.runs_root.glob("*/checkpoints/*.pt"))
@@ -223,7 +227,7 @@ class Simulation:
         }
 
     def frame(self, camera, width=None, height=None):
-        """A JPEG: the cached one if it is fresh, otherwise rendered on the sim thread and encoded on this one."""
+        """Return a JPEG frame. Use the cached one if it is recent. Otherwise render on the sim thread and encode on this one."""
         if camera not in CAMERAS:
             raise ValueError(f"unknown camera {camera!r}; cameras: {', '.join(CAMERAS)}")
         width = width or self.world.render_size[0]
@@ -241,7 +245,7 @@ class Simulation:
         return self.frames[key][1]
 
     def render(self, camera, width, height):
-        # keep at most MAX_RENDERERS frame sizes, so a window being resized does not pile up GL contexts
+        # Keep renderers for at most MAX_RENDERERS frame sizes, so resizing a window does not pile up OpenGL contexts.
         if (width, height) in self.sizes:
             self.sizes.remove((width, height))
         self.sizes.append((width, height))
@@ -300,8 +304,10 @@ class Simulation:
         return {"scene": self.world.scene_name, "seed": self.world.seed, "recorded": folder}
 
     def use_pilot(self, mode, pilot, checkpoint):
-        """Switches mode. In policy mode the checkpoint is the file the planner loaded, the newest one for a run folder;
-        in the other modes it is None."""
+        """Switch mode.
+
+        In policy mode, the stored checkpoint is the file the planner loaded, which for a run folder is its newest checkpoint. In the other modes it is None.
+        """
         if pilot is not None:
             pilot.reset(self.world.seed)
         if mode == "policy":
@@ -381,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise TypeError("the body must be a JSON object")
             if path == "/mode":
-                # loading a checkpoint takes seconds, so it happens here and only the switch runs on the sim thread
+                # Loading a checkpoint takes seconds, so do it here. Only the switch itself runs on the sim thread.
                 pilot = make_pilot(body.get("mode"), body.get("checkpoint"))
                 reply = simulation.call(
                     simulation.use_pilot, body["mode"], pilot, body.get("checkpoint")

@@ -1,9 +1,8 @@
-"""The learned planner: a flow-matching or MSE checkpoint behind the Planner interface.
+"""The learned planner. It wraps a trained flow-matching or MSE model so it can be used like any other Planner.
 
-FlowPlanner("runs/flow-v1") loads the newest checkpoint of a run; a .pt path loads that one. A checkpoint holds the
-model weights, the training config, the normalizer, the feature names it was trained on and whether the network
-predicts waypoint positions relative to the robot. Sampling noise comes from a generator seeded by reset(seed), so the
-same seed gives the same chunks for the same states.
+FlowPlanner("runs/flow-v1") loads the newest checkpoint in that run. Pass a .pt path to load a specific checkpoint. Each checkpoint holds the model weights, the training config, the input normalizer, the names of the features the model was trained on, and whether the model predicts waypoints relative to the robot.
+
+The flow model starts each plan from random noise. That noise comes from a generator seeded by reset(seed), so the same seed and the same states always give the same plans.
 """
 
 import time
@@ -26,7 +25,7 @@ from rockbot_core.planners.interface import Planner
 
 
 def find_checkpoint(path):
-    """A .pt file as given, or the newest step_*.pt in a run folder or its checkpoints/ folder."""
+    """Return path itself if it is a .pt file. For a run folder, return the newest step_*.pt in it or in its checkpoints/ folder."""
     path = Path(path)
     if path.is_file():
         return path

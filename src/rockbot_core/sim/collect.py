@@ -1,10 +1,9 @@
-"""Headless data collection: a planner (the scripted expert by default) on every scene and seed, one raw episode folder
-each, with per-episode metrics logged to the run runs/collect-<collection>.
+"""Collect training data without a window. A planner, the scripted expert by default, plays every scene and seed. Each episode gets its own raw folder, and its metrics are logged to the run runs/collect-<collection>.
 
     uv run python -m rockbot_core.sim.collect --collection v1 --scenes all --episodes 40 --planner scripted \
         --cameras overhead,onboard,chase,broadcast --size 320x240 --workers 4
 
-Episodes that already have a meta.json are skipped, so an interrupted collection picks up where it stopped.
+Episodes that already have a meta.json are skipped, so you can rerun an interrupted collection and it continues where it stopped.
 """
 
 import argparse
@@ -59,7 +58,7 @@ def make_planner(name):
 
 
 def record_episode(job):
-    """Runs one episode, writes its folder and returns its metrics. One World per worker process, reset per job."""
+    """Run one episode, write its folder and return its metrics. Each worker process builds one World and resets it for every episode."""
     global WORLD
     scene, seed, options = job
     if WORLD is None:

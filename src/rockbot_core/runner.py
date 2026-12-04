@@ -1,4 +1,4 @@
-"""Simulation planning and episodes through the deployed estimator and Navigator."""
+"""Run simulated episodes through the same estimator and Navigator that run on the robot."""
 
 import numpy as np
 

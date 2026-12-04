@@ -1,10 +1,10 @@
-"""Raw episodes to the training zarr, in the Push-T replay-buffer layout.
+"""Turn raw episodes into the training dataset, a zarr file laid out like the Push-T replay buffer.
 
 uv run python -m rockbot_core.data.build_dataset --raw data/raw/v1 --out data/dataset/v1.zarr --mirror
 
-One row per 10 Hz sample: the state features, and as the label the robot's recorded poses 0.25 k s later
-(k = 1..CHUNK_SIZE) in that row's ball-goal frame. Rows stop at the goal; the recording runs POST_GOAL_TIME past it,
-so every kept row has a complete label. --mirror adds each episode reflected across the field's center line.
+The dataset has one row for each 10 Hz sample. A row's input is the state features at that moment. Its label is where the robot actually was 0.25, 0.5, ... seconds later (CHUNK_SIZE poses), written in that row's ball-goal frame: the origin at the ball and +x pointing at the goal.
+
+Rows stop when the ball reaches the goal. The recording keeps going for POST_GOAL_TIME after that, so every row that is kept has all of its label poses. --mirror also adds a copy of each episode flipped across the field's center line.
 """
 
 import json
@@ -32,21 +32,21 @@ REQUIRED_ARRAYS = ["time", "robot", "robot_velocity", "ball", "ball_velocity", "
 
 @dataclass
 class BuildConfig:
-    # Real JSONL recordings or directories containing them.
+    # Real robot recordings (JSONL files) or folders that contain them.
     real: tuple[Path, ...] = ()
-    # Explicit opt-in to learned-policy rollouts as demonstrations.
+    # Also use episodes driven by a learned policy as demonstrations. Off unless you ask for it.
     include_policy_rollouts: bool = False
-    # Raw collection folders: data/raw/<collection>/<scene>/episode_<seed>/.
+    # Simulated collection folders, laid out as data/raw/<collection>/<scene>/episode_<seed>/.
     raw: tuple[Path, ...] = ()
-    # The zarr to write; <name>_preview.json goes beside it.
+    # The zarr file to write. A <name>_preview.json is written next to it.
     out: Path = Path("data/dataset/v1.zarr")
-    # Add every episode reflected across the field's center line.
+    # Also add a copy of every episode flipped across the field's center line.
     mirror: bool = False
-    # Keep episodes that did not score (only rows with a complete label).
+    # Keep episodes that did not score, but only the rows whose label is complete.
     include_failures: bool = False
     # Seconds between rows.
     sample_dt: float = 0.1
-    # Rows written to the preview.
+    # How many rows to put in the preview.
     preview_rows: int = 5
 
 
@@ -65,12 +65,12 @@ def load_episode(folder):
 
 
 def label_offsets(meta):
-    """Raw rows from a sample to each of its CHUNK_SIZE labels, WAYPOINT_DT apart."""
+    """How many raw rows separate a sample from each of its CHUNK_SIZE labels, which are WAYPOINT_DT apart."""
     return round(WAYPOINT_DT / meta["control_dt"]) * np.arange(1, CHUNK_SIZE + 1)
 
 
 def sample_rows(meta, count, sample_dt):
-    """The raw rows that become dataset rows: one every sample_dt up to the goal, while the whole label was recorded."""
+    """Pick which raw rows become dataset rows: one every sample_dt, stopping at the goal or when the recording no longer covers a full label."""
     last = count - 1 - label_offsets(meta)[-1]
     if meta.get("scored_index") is not None:
         last = min(last, meta["scored_index"])
@@ -90,7 +90,7 @@ def row_state(arrays, index):
 
 
 def episode_rows(meta, arrays, sample_dt):
-    """States (n, STATE_DIM) and actions (n, CHUNK_SIZE, 4) for one episode."""
+    """Build one episode's inputs, shape (n, STATE_DIM), and labels, shape (n, CHUNK_SIZE, 4)."""
     offsets = label_offsets(meta)
     states, actions = [], []
     for index in sample_rows(meta, len(arrays["time"]), sample_dt):
@@ -105,7 +105,7 @@ def episode_rows(meta, arrays, sample_dt):
 
 
 def compact_json(data):
-    """json with each innermost list of numbers on one line."""
+    """Write JSON with each innermost list of numbers kept on one line, so the file stays readable."""
     text = json.dumps(data, indent=2)
     return re.sub(
         r"\[\s+([-0-9.e,\s]+?)\s+\]",
@@ -178,7 +178,7 @@ def build(config):
         if len(episode_states) == 0:
             continue
 
-        # simulated: <collection>/<scene>/episode_<seed>; real: the recording's resolved path
+        # Simulated episodes are named <collection>/<scene>/episode_<seed>. Real ones use the recording's full path.
         source = (
             str(folder.resolve())
             if folder.is_file()

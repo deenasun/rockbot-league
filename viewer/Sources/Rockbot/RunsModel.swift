@@ -8,7 +8,7 @@ enum RunsTab: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
-/// The tracker's runs: which are selected for the charts, their loaded files, and the media being watched.
+/// The training runs: which ones are selected for the charts, their loaded files, and the media being watched.
 @MainActor @Observable
 final class RunsModel {
     let root: URL
@@ -35,7 +35,7 @@ final class RunsModel {
 
     var colors: [String: Color] { RunsModel.colors(runs) }
 
-    /// One color per run, counted from the oldest, so a run keeps its color as new runs appear.
+    /// Gives each run a color, counting from the oldest run, so a run keeps its color when new runs appear.
     static func colors(_ runs: [RunInfo]) -> [String: Color] {
         var colors: [String: Color] = [:]
         for (index, run) in runs.sorted(by: { $0.name < $1.name }).sorted(by: { $0.modified < $1.modified }).enumerated() {
@@ -62,7 +62,7 @@ final class RunsModel {
         close()
     }
 
-    /// Lists the runs and reloads each selected one whose files changed, off the main thread.
+    /// Lists the runs and, off the main thread, reloads each selected run whose files changed.
     func refresh() async {
         let root = self.root
         let list = await Task.detached { RunLibrary.list(root: root) }.value
@@ -133,7 +133,7 @@ final class RunsModel {
         playing = nil
     }
 
-    /// The same key one step earlier (-1) or later (+1).
+    /// The same media key at the previous step (-1) or the next step (+1).
     func step(_ offset: Int) {
         guard let playing, let next = grid.neighbor(of: playing, offset: offset) else { return }
         open(next)

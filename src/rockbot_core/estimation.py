@@ -1,7 +1,8 @@
-"""Bounded visual estimates with body odometry and IMU yaw-rate propagation.
+"""Estimate where the robot and ball are between camera frames.
 
-Visual corrections anchor position and heading. Timestamped velocity samples are
-integrated between corrections; publishing predictions never refreshes source ages.
+Each camera observation resets the robot's position and heading. Between observations, the estimator moves the robot forward using wheel odometry speeds and the IMU's turning rate. Predictions are only allowed for a limited time after the last observation.
+
+Publishing a prediction does not count as a new observation: the age of each source still tells you how long ago the camera, odometry or IMU last reported.
 """
 
 import itertools

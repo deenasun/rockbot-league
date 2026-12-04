@@ -1,4 +1,4 @@
-"""Field calibration and differential-drive geometry."""
+"""Camera-to-field calibration and the motion math for a robot with two driven wheels."""
 
 import math
 
@@ -36,7 +36,10 @@ def project_points(h, points):
 
 
 def correct_height(ground_points, camera_center, object_height):
-    """Intersect camera rays with z=object_height instead of the floor."""
+    """Find where camera rays meet the plane at the object's height, not the floor.
+
+    A marker on top of the robot sits above the floor, so treating it as a floor point would put it in the wrong place.
+    """
     c = np.asarray(camera_center, dtype=float)
     if c.shape != (3,) or not np.isfinite(c).all() or not 0 <= object_height < c[2]:
         raise ValueError("camera must be above the measured object height")

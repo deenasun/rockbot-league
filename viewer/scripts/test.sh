@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the tests. With only the Command Line Tools installed, Swift Testing lives outside the default search path.
+# Run the tests. With only the Command Line Tools installed, Swift Testing is outside the default search path, so add it.
 set -e
 cd "$(dirname "$0")/.."
 FRAMEWORKS=/Library/Developer/CommandLineTools/Library/Developer/Frameworks

@@ -1,4 +1,4 @@
-"""Kanayama feedback shared by the deployment navigator and simulation."""
+"""The Kanayama controller, which steers the robot back onto a planned path. The real navigator and the simulation share it."""
 
 import math
 

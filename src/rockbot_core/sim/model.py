@@ -1,5 +1,6 @@
-"""Builds the MJCF model of the field, the goal, the ball and the two TurtleBot3 Burgers from primitives, the way
-xacro builds a URDF, so every size comes from rockbot_core/field.py.
+"""Build the MuJoCo model (MJCF) of the field, the goal, the ball and the two TurtleBot3 Burgers out of simple shapes.
+
+This works like xacro does for a URDF: the model is generated in code, so every size comes from rockbot_core/field.py.
 
     uv run python -m rockbot_core.sim.model     writes rockbot_core/sim/assets/rockbot.xml and assets/textures/*.png
 """
@@ -49,18 +50,18 @@ TAPE_WIDTH = 0.024
 CENTER_CIRCLE_RADIUS = 0.25
 GOAL_BOX_DEPTH = 0.25
 GOAL_BOX_WIDTH = 0.80
-TAG_CELLS = 6  # a 4x4 aruco marker is 6 cells wide with its black border
-TAG_QUIET_CELLS = 1  # white border on each side
+TAG_CELLS = 6  # A 4x4 ArUco marker is 6 cells wide, counting its black border.
+TAG_QUIET_CELLS = 1  # White border on each side.
 TAG_CELL_PIXELS = 32
 
 CONTACT_TIME_CONSTANT = (
-    0.01  # stiffer than the default 0.02 so a fast ball sinks under a millimeter into a wall
+    0.01  # Stiffer than the default 0.02, so a fast ball sinks less than a millimeter into a wall.
 )
 BALL_MASS = 0.03
 BALL_ROLLING_FRICTION = 0.0006
 
-# burger, in its body frame: origin on the floor midway between the wheels, x forward
-BODY_X = LIDAR_X  # the hull and the LiDAR share a center
+# The Burger in its own frame: the origin is on the floor midway between the wheels, and x points forward.
+BODY_X = LIDAR_X  # The body and the LiDAR share a center.
 HULL_HALF_SIZE = (0.070, 0.070, 0.0715)
 HULL_Z = 0.080
 PLATE_HALF = 0.069
@@ -78,14 +79,14 @@ LIDAR_TOP = 0.1925
 IMU_HEIGHT = 0.078
 CAMERA_POSITION = (0.045, 0.0, 0.125)
 CAMERA_TILT = np.radians(15)
-CAMERA_FOVY = 48.8  # raspberry pi camera v2
+CAMERA_FOVY = 48.8  # Raspberry Pi Camera v2.
 GUIDE_APEX_X = 0.045
 GUIDE_TIP = (0.100, 0.075)
 GUIDE_HALF_THICKNESS = 0.003
 GUIDE_Z = (0.012, 0.062)
 
 OVERHEAD_HEIGHT = 2.25
-OVERHEAD_FOVY = 43.3  # logitech c922 in a 4:3 mode
+OVERHEAD_FOVY = 43.3  # Logitech C922 in a 4:3 mode.
 BROADCAST_POSITION = (0.07, -2.45, 1.55)
 BROADCAST_TARGET = (0.0, -0.12, 0.0)
 BROADCAST_FOVY = 40.0
@@ -134,7 +135,7 @@ def indent(lines, depth=1):
 
 
 def look_at(position, target):
-    """xyaxes of a camera at position looking at target, with the image's up toward +z."""
+    """Return the MuJoCo xyaxes for a camera at position that looks at target, with the top of the image toward +z."""
     forward = np.subtract(target, position)
     forward = forward / np.linalg.norm(forward)
     right = np.cross(forward, [0.0, 0.0, 1.0])
@@ -144,7 +145,7 @@ def look_at(position, target):
 
 
 def tag_half_size(marker_size):
-    """Half the side of a tag's plate: the black marker plus its white quiet zone."""
+    """Return half the width of a marker's plate, which is the black marker plus its white border."""
     return marker_size * (TAG_CELLS + 2 * TAG_QUIET_CELLS) / TAG_CELLS / 2
 
 
@@ -396,7 +397,7 @@ def wheel_visual_xml(position):
 
 
 def guide_xml(name):
-    """The passive 3D-printed guide: a shallow V that opens forward and cradles the ball while pushing."""
+    """Build the 3D-printed ball guide: a shallow V that opens forward and holds the ball while the robot pushes it."""
     z_center = (GUIDE_Z[0] + GUIDE_Z[1]) / 2
     z_half = (GUIDE_Z[1] - GUIDE_Z[0]) / 2
     tip_x, tip_y = GUIDE_TIP
@@ -431,8 +432,10 @@ def guide_xml(name):
 
 
 def burger_xml(name, top_rgba, tag_id, driven):
-    """One TurtleBot3 Burger. The driven one has wheel joints, the sensors, the camera and the ball guide; the other
-    is a mocap body that stays wherever it is put."""
+    """Build one TurtleBot3 Burger.
+
+    The robot we control gets wheel joints, sensors, a camera and the ball guide. The defender is a mocap body, which means it has no physics of its own and stays wherever the code puts it.
+    """
     if driven:
         lines = [
             f'<body name="{name}" pos="0 0 0">',
@@ -559,7 +562,7 @@ def burger_xml(name, top_rgba, tag_id, driven):
             rgba=METAL_RGBA,
             **VISUAL,
         ),
-        # turned so the marker's top edge points to the robot's front (+x)
+        # Turned so the marker's top edge faces the robot's front (+x).
         element(
             "geom",
             name=f"{name}_tag",
@@ -783,8 +786,10 @@ def model_xml():
 
 
 def draw_mat():
-    """The gray-green mat with white tape: center line, center circle and spot, the goal box and the goal line.
-    Image right is field +x and image up is field +y, which is how MuJoCo lays a texture on a plane."""
+    """Draw the field mat texture: gray-green with white tape for the center line, center circle and spot, the goal box and the goal line.
+
+    The image's right is field +x and its top is field +y, which is how MuJoCo places a texture on a plane.
+    """
     width = round(2 * MAT_HALF_SIZE[0] * MAT_PIXELS_PER_METER)
     height = round(2 * MAT_HALF_SIZE[1] * MAT_PIXELS_PER_METER)
     image = Image.new("RGB", (width, height), MAT_BORDER_COLOR)

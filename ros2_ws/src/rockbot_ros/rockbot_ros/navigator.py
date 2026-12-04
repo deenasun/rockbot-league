@@ -28,7 +28,7 @@ class NavigatorNode(ConfiguredNode):
         self.state = self.plan = self.scan = None
         self.state_arrival = self.scan_arrival = self.plan_arrival = 0.0
         self.estop = False
-        # Disabled mode must not fight a teleop publisher by publishing zero Twist.
+        # When motion is disabled, don't create the cmd_vel publisher. Sending zero speeds would fight a person driving by teleop.
         self.command_pub = self.create_publisher(Twist, "cmd_vel", 1) if self.enabled else None
         self.candidate_pub = self.create_publisher(Twist, "candidate_cmd_vel", 1)
         self.status_pub = self.create_publisher(String, "navigation_status", 1)

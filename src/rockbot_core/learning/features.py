@@ -1,8 +1,8 @@
-"""Planner inputs and outputs in the ball-goal frame: origin at the ball, x toward the goal center, y to the left.
+"""The model's inputs and outputs, written in the ball-goal frame: the origin is at the ball, +x points at the goal center and +y points left.
 
-state_to_features gives the STATE_NAMES vector. An action is a (CHUNK_SIZE, 4) array of waypoints as x, y, cos, sin
-in that frame. Mirroring reflects across the field's center line (y to -y); the ball-goal frame of a mirrored state is
-the mirror of the original frame, so in features and actions mirroring also flips the sign of every y and sin entry.
+state_to_features returns the input vector, whose entries are named in STATE_NAMES. An action is a (CHUNK_SIZE, 4) array of waypoints, each stored as x, y, cos(heading), sin(heading) in that frame.
+
+Mirroring flips the field across its center line, so y becomes -y. The ball-goal frame flips along with it, which means that in features and actions, mirroring flips the sign of every y and sin entry.
 """
 
 import numpy as np
@@ -81,7 +81,7 @@ def state_to_features(state: FieldState) -> np.ndarray:
 
 
 def waypoints_to_action(waypoints, ball, goal=None) -> np.ndarray:
-    """Field-frame waypoints (..., CHUNK_SIZE, 3) to (..., CHUNK_SIZE, 4) in the frame of this ball position."""
+    """Convert waypoints from field coordinates, shape (..., CHUNK_SIZE, 3), to the ball-goal frame for this ball position, shape (..., CHUNK_SIZE, 4)."""
     poses = to_ball_goal_frame(
         np.asarray(waypoints, dtype=np.float64)[..., :3], np.asarray(ball)[:2], goal
     )
@@ -100,9 +100,10 @@ def action_to_waypoints(action, ball, goal=None) -> np.ndarray:
 
 
 def action_to_offsets(action, features):
-    """Waypoint positions as offsets from the robot's current position (axes still those of the ball-goal frame).
-    A network that predicts these does not carry its error in the robot's absolute position into the first
-    waypoints, which are the ones the feasibility layer's speed check reads."""
+    """Express waypoint positions as offsets from where the robot is now. The axes stay those of the ball-goal frame.
+
+    A model that predicts offsets cannot be wrong about where the first waypoints start, only about how far they move. That matters because the speed check looks at the first waypoints.
+    """
     offsets = np.array(action, dtype=np.float32)
     offsets[..., :2] -= np.asarray(features)[..., None, :2]
     return offsets
@@ -115,7 +116,7 @@ def offsets_to_action(offsets, features):
 
 
 def mirror_poses(poses) -> np.ndarray:
-    """Reflect (..., 2) points or (..., 3) poses across y = 0."""
+    """Flip points, shape (..., 2), or poses, shape (..., 3), across the line y = 0."""
     mirrored = np.array(poses, dtype=np.float64)
     mirrored[..., 1] *= -1
     if mirrored.shape[-1] > 2:

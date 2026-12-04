@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# All pip installations belong to this checkout's virtual environment.
+# Install every pip package into this checkout's virtual environment, never system-wide.
 set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"

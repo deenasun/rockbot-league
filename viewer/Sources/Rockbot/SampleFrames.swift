@@ -2,8 +2,8 @@ import simd
 import SwiftUI
 import RockbotKit
 
-/// Stand-in camera frames for snapshots: the sample state seen through a pinhole camera, drawn with Canvas, so the
-/// screenshots show plausible tiles without the sim server.
+/// Fake camera frames for snapshots. The sample state is drawn with Canvas as a simple pinhole camera would see it, so
+/// the screenshots show realistic-looking tiles without the sim server.
 @MainActor
 enum SampleFrames {
     struct Camera {
@@ -63,7 +63,7 @@ enum SampleFrames {
             CGPoint(x: center.x + focal * viewPoint.x / viewPoint.z, y: center.y - focal * viewPoint.y / viewPoint.z)
         }
 
-        /// A world polygon clipped to the part in front of the camera.
+        /// Cut a polygon in the world down to the part in front of the camera.
         func polygon(_ points: [SIMD3<Double>]) -> Path? {
             let near = 0.03
             let input = points.map(view)
@@ -181,7 +181,7 @@ enum SampleFrames {
         }
     }
 
-    /// The Burger as a dark cylinder with a lighter top and the LiDAR turret.
+    /// Draw the Burger as a dark cylinder with a lighter top and the LiDAR on it.
     private static func robot(_ pose: Pose, color: Color, projector: Projector, context: inout GraphicsContext) {
         func ring(_ radius: Double, _ height: Double) -> [SIMD3<Double>] {
             (0..<20).map { index in
@@ -206,7 +206,7 @@ enum SampleFrames {
         if let path = projector.polygon(nose) { context.fill(path, with: .color(Theme.robot)) }
     }
 
-    /// Andrew's monotone chain.
+    /// The convex hull of the points, using Andrew's monotone chain algorithm.
     private static func hull(_ points: [CGPoint]) -> [CGPoint] {
         let sorted = points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         guard sorted.count > 2 else { return sorted }

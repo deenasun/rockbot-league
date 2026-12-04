@@ -1,6 +1,6 @@
-"""Writes one raw episode folder: meta.json, states.npz, trajectory.json and one H.264 mp4 per camera at 20 fps, where
-video frame i is states row i and row 0 is the state before the first command. Every episode's clock starts at 0.0,
-also when the live server starts recording partway through a run.
+"""Write one raw episode folder: meta.json, states.npz, trajectory.json, and one H.264 mp4 per camera at 20 fps.
+
+Video frame i matches row i of states.npz. Row 0 is the state before the first command. Every episode's clock starts at 0.0, even when the live server starts recording partway through a run.
 
     recorder = Recorder(world, collection="v1", planner="scripted")
     result = run_episode(world, planner, on_step=recorder.on_step)
@@ -16,14 +16,14 @@ import numpy as np
 
 from rockbot_core.field import CHUNK_SIZE, CONTROL_DT, PHYSICS_DT, goal_scored
 
-# the folder holding pyproject.toml, so data lands in the repo whatever the working directory
+# The folder that holds pyproject.toml, so data is saved in the repo no matter which directory you run from.
 REPOSITORY = next(
     (folder for folder in Path(__file__).resolve().parents if (folder / "pyproject.toml").exists()),
     Path.cwd(),
 )
 RAW_ROOT = REPOSITORY / "data" / "raw"
 FPS = round(1 / CONTROL_DT)
-TRAJECTORY_STRIDE = 2  # 20 Hz rows to the viewer's 10 Hz
+TRAJECTORY_STRIDE = 2  # Keep every second 20 Hz row, giving the viewer 10 Hz.
 STATE_KEYS = (
     "time",
     "robot",
@@ -104,7 +104,7 @@ class Recorder:
             writer.append_data(self.world.render(camera, *self.size, overlay=self.overlay))
 
     def on_step(self, world, state, command, waypoints):
-        """run_episode's callback: the command and plan belong to the previous row, the new state starts a row."""
+        """Callback for run_episode. The command and plan are saved with the previous row, and the new state starts the next row."""
         self.rows[-1]["command"] = np.asarray(command, dtype=np.float64)
         if waypoints is not None:
             self.rows[-1]["plan"] = np.asarray(waypoints, dtype=np.float64)
@@ -113,14 +113,14 @@ class Recorder:
         self.add_row(state)
 
     def finish(self, result=None):
-        """Closes the videos and writes states.npz, trajectory.json and meta.json. Returns the episode folder."""
+        """Close the videos, write states.npz, trajectory.json and meta.json, and return the episode folder."""
         for writer in self.writers.values():
             writer.close()
         self.writers = {}
         arrays = {
             key: np.array([row[key] for row in self.rows], dtype=np.float64) for key in STATE_KEYS
         }
-        # the episode's own clock: zero at row 0 even when recording started partway through a run
+        # The episode's own clock. It is zero at row 0, even if recording started partway through a run.
         arrays["time"] = arrays["time"] - arrays["time"][0]
         arrays["scan"] = arrays["scan"].astype(np.float16)
         np.savez_compressed(self.folder / "states.npz", **arrays)

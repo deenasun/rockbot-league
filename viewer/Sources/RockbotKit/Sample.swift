@@ -1,6 +1,6 @@
 import Foundation
 
-/// Made-up data for screenshots and tests, so nothing renders from a real recording or run.
+/// Made-up data for screenshots and tests, so nothing depends on a real recording or run.
 public enum Sample {
     public static let info = SimInfo(scenes: ["kickoff", "facing_away", "wrong_side", "defender", "corner"],
                                      cameras: ["overhead", "onboard", "chase", "broadcast"],
@@ -23,7 +23,7 @@ public enum Sample {
 
     public static let trajectory = rollout(starts["defender"]!)
 
-    /// The live state partway through the sample push, in policy mode, with the plan and sampled chunks.
+    /// The live state partway through the sample push, in policy mode, with the plan and the sampled plans.
     public static var state: SimState { state(at: 3.4) }
 
     public static func state(at time: Double, mode: String = "policy") -> SimState {
@@ -54,8 +54,8 @@ public enum Sample {
         rollout(start: start.robot, ball: start.ball, defender: start.defender, skill: skill, side: side)
     }
 
-    /// A made-up push at 10 Hz: the robot curves around behind the ball, then drives it toward the goal. With skill
-    /// below 1 it wobbles on the way and aims off to one side of the goal mouth.
+    /// A made-up push at 10 Hz: the robot curves around behind the ball, then drives it toward the goal. With skill below
+    /// 1, it wobbles on the way and aims toward one side of the goal opening.
     public static func rollout(start: Pose, ball: Position, defender: Pose? = nil, skill: Double = 1, side: Double = 1) -> Trajectory {
         let dt = 0.1
         let contact = Field.robotRadius + Field.ballRadius
@@ -67,7 +67,7 @@ public enum Sample {
         directionY /= norm
         let approach = Position(x: ball.x - directionX * (contact + 0.08), y: ball.y - directionY * (contact + 0.08))
 
-        // Approach: a cubic Bezier that leaves along the start heading and arrives along the push direction.
+        // Approach on a smooth curve (a cubic Bezier) that starts along the robot's heading and ends along the push direction.
         let p0 = start.position
         let p1 = Position(x: p0.x + cos(start.theta) * 0.4, y: p0.y + sin(start.theta) * 0.4)
         let p2 = Position(x: approach.x - directionX * 0.4, y: approach.y - directionY * 0.4)
@@ -99,7 +99,7 @@ public enum Sample {
             ballPath.append(ball)
         }
 
-        // Push: straight along the aim line; the ball rides on the robot's front once they touch.
+        // Push straight along the aim line. Once they touch, the ball rides on the front of the robot.
         var robot = approach
         var ballNow = ball
         for _ in 0..<200 {
@@ -234,7 +234,7 @@ public enum Sample {
         return RunData(name: name, metrics: metrics, media: media, summary: summary, config: config)
     }
 
-    /// The rollout a sample media entry stands for: later steps push the ball cleanly into the goal.
+    /// The episode that a sample media entry shows. Later training steps push the ball more cleanly into the goal.
     public static func rollout(for entry: MediaEntry) -> Trajectory {
         let scene = Metrics.shortName(entry.key)
         let start = starts[scene] ?? starts["kickoff"]!
@@ -244,7 +244,7 @@ public enum Sample {
         return rollout(start, skill: skill, side: noise(Double(entry.step), 7) > 0 ? 1 : -1)
     }
 
-    /// A fixed pseudo-random number in -1...1, the same on every run.
+    /// A pseudo-random number in -1...1 that is the same every time the app runs.
     public static func noise(_ a: Double, _ b: Double = 0) -> Double {
         let value = sin(a * 12.9898 + b * 78.233) * 43758.5453
         return (value - value.rounded(.down)) * 2 - 1

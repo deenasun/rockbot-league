@@ -1,4 +1,4 @@
-"""Timed path validation and stop-on-invalid-input velocity control."""
+"""Check planned paths and turn them into velocity commands. The robot stops whenever an input is missing or invalid."""
 
 import math
 
@@ -12,7 +12,10 @@ from .types import Command, Pose2D, Trajectory
 
 
 def sample_trajectory(plan, elapsed):
-    """Interpolate in observation time; return pose and body feedforward v/w."""
+    """Find where the plan expects the robot to be `elapsed` seconds after the observation it was planned from.
+
+    Returns that pose and the forward and turning speeds (v, w) needed to follow the plan at that moment.
+    """
     t = max(0.0, elapsed)
     if t >= len(plan.poses) * plan.dt:
         return plan.poses[-1], 0.0, 0.0
@@ -38,10 +41,9 @@ def fresh(stamp, now, timeout):
 
 
 def checked_plan(propose, state, limits, fallback, name):
-    """Validate a proposed plan and fall back to `fallback` when it is rejected.
+    """Check a planner's proposal and use `fallback` instead if the check fails.
 
-    `propose()` returns eight (x, y, heading) poses. Returns the trajectory to follow and
-    the rejection reason, which is empty when the proposal was accepted.
+    `propose()` returns eight (x, y, heading) poses. The function returns the trajectory to follow and the reason the proposal was rejected, which is an empty string when it was accepted.
     """
     try:
         poses = np.asarray(propose(), float)
@@ -85,7 +87,7 @@ def validate_trajectory(plan, state, now, limits):
     def depths(p):
         return limits.footprint_depths(p, state.goal, state.defender)
 
-    # A footprint that starts inside a margin may move out of it, but never deeper.
+    # If the robot's outline already overlaps a safety margin, the plan may move it out of the margin but never further in.
     previous = plan.start
     for p in (plan.start, *plan.poses):
         if not all(math.isfinite(v) for v in (p.x, p.y, p.theta)):
@@ -99,7 +101,7 @@ def validate_trajectory(plan, state, now, limits):
     for p in plan.poses:
         dx, dy = p.x - previous.x, p.y - previous.y
         turn = wrap(p.theta - previous.theta)
-        # Waypoints may exceed the limits by TOLERANCE; tracking commands are saturated.
+        # Waypoints may go up to TOLERANCE over the speed limits, because the commands sent while following them are clipped to the limits anyway.
         if math.hypot(dx, dy) > limits.max_linear * (1 + TOLERANCE) * plan.dt + 1e-6:
             return "excessive waypoint speed"
         if abs(turn) > limits.max_angular * (1 + TOLERANCE) * plan.dt + 1e-6:
@@ -176,7 +178,7 @@ class Navigator:
         if not np.isfinite(hits).all():
             return self._stop("nonfinite scan point", now)
         r = state.robot
-        # Conservative inflation covers some motion since the scan was taken.
+        # Grow the robot's radius by the farthest it could have driven since the scan was taken, to stay on the safe side.
         inflation = limits.robot_radius + limits.margin + limits.max_linear * (now - scan.stamp)
         c, s = math.cos(r.theta), math.sin(r.theta)
 
@@ -187,7 +189,7 @@ class Navigator:
 
         if obstructed(r):
             return self._stop("obstacle at robot footprint", now)
-        # Validate swept path, not just sparse endpoints.
+        # Check points every 0.05 s along the path, not only the waypoints, so an obstacle between two waypoints is caught.
         elapsed = now - plan.stamp
         for t in np.arange(elapsed, 2.001, 0.05):
             pose, _, _ = sample_trajectory(plan, t)

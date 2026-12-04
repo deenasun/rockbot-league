@@ -1,6 +1,6 @@
-"""Showcase clips and contact sheets. For each scene the autopilot (Pilot with the scripted expert) plays one episode,
-rendered from four cameras tiled 2x2 with labels into a 960x720 mp4 of 8 to 12 seconds (the episode is sped up or
-slowed down to fit), plus one PNG per scene with every camera at the start, the middle and the goal, in data/showcase/.
+"""Make showcase videos and contact sheets in data/showcase/.
+
+For each scene, the scripted expert plays one episode. Four camera views are tiled 2x2 with labels into a 960x720 mp4 that lasts 8 to 12 seconds, speeding the episode up or slowing it down to fit. Each scene also gets one PNG showing every camera at the start, the middle and the goal.
 
     uv run python -m rockbot_core.sim.showcase --seed 0
 """
@@ -41,7 +41,7 @@ def label(image, text, corner="left", size=18):
 
 
 def pick_episode(world, scene, seed):
-    """The first seed from seed on where the expert scores, with its number of control steps."""
+    """Starting at seed, find the first seed where the expert scores. Return it with the number of control steps it took."""
     for candidate in range(seed, seed + SEED_TRIES):
         world.reset(scene, candidate)
         result = run_episode(world, ScriptedPlanner())

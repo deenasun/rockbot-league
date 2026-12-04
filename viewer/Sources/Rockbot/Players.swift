@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// An AVPlayer drawn into a layer, with no controls of its own: the replay timeline drives it.
+/// A video player with no controls of its own. The replay timeline controls it.
 struct PlayerLayerView: NSViewRepresentable {
     var player: AVPlayer?
 
@@ -40,7 +40,7 @@ final class PlayerHostView: NSView {
     }
 }
 
-/// A GIF, animated (SwiftUI's Image shows only the first frame).
+/// An animated GIF. SwiftUI's Image would show only the first frame.
 struct AnimatedImageView: NSViewRepresentable {
     var url: URL
 
@@ -67,7 +67,7 @@ struct AnimatedImageView: NSViewRepresentable {
 }
 
 enum Thumbnails {
-    /// The first frame of a video, or a scaled-down image, off the main thread.
+    /// Load the first frame of a video, or a scaled-down image, off the main thread.
     static func make(url: URL, video: Bool) async -> CGImage? {
         if video && url.pathExtension.lowercased() != "gif" {
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))

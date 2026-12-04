@@ -1,6 +1,6 @@
 import Foundation
 
-/// runs/<name>/, the tracker's run folder.
+/// A run folder, runs/<name>/.
 public struct RunInfo: Identifiable, Hashable, Sendable {
     public var name: String
     public var folder: URL
@@ -77,7 +77,7 @@ public struct RunData: Hashable, Sendable {
 public enum RunLibrary {
     static let files = ["metrics.jsonl", "media.jsonl", "summary.json", "config.json"]
 
-    /// Every <root>/runs/*/ holding a tracker file, newest first.
+    /// Find every <root>/runs/*/ folder that holds run files, newest first.
     public static func list(root: URL) -> [RunInfo] {
         var runs: [RunInfo] = []
         for folder in Workspace.folders(in: Workspace.runs(root)) {
@@ -113,7 +113,7 @@ public enum RunLibrary {
                        config: Format.rows(data("config.json")))
     }
 
-    /// Changes whenever a tracker file is rewritten or grows, so a reload happens only when there is something new.
+    /// A value that changes whenever a run file is rewritten or grows, so the app reloads only when there is something new.
     public static func fingerprint(_ folder: URL) -> String {
         files.map { file in
             let url = folder.appendingPathComponent(file)
@@ -121,7 +121,7 @@ public enum RunLibrary {
         }.joined(separator: "|")
     }
 
-    /// Every numeric key of every line, by step. A line with no step takes its line number.
+    /// Every numeric key from every line, by step. A line without a step uses its line number.
     public static func metrics(jsonl text: String) -> [String: [MetricPoint]] {
         var series: [String: [MetricPoint]] = [:]
         var index = 0
@@ -169,8 +169,8 @@ public struct MetricGroup: Identifiable, Hashable, Sendable {
 }
 
 public enum Metrics {
-    /// Keys grouped by the text before the first "/": train, then val (and val_*), then eval, then the rest by name,
-    /// bare keys last.
+    /// Group keys by the text before the first "/". Groups go in this order: train, val (and val_*), eval, the rest by name,
+    /// and finally keys with no "/".
     public static func groups(_ keys: some Sequence<String>) -> [MetricGroup] {
         var byPrefix: [String: [String]] = [:]
         for key in Set(keys) {
@@ -194,7 +194,7 @@ public enum Metrics {
         return String(key[key.index(after: slash)...])
     }
 
-    /// At most `limit` points: the mean of each of `limit` equal buckets, keeping the last point exact.
+    /// Reduce the points to at most `limit` by averaging equal-sized buckets. The last point is kept as is.
     public static func downsample(_ points: [MetricPoint], limit: Int) -> [MetricPoint] {
         guard limit > 1, points.count > limit else { return points }
         var result: [MetricPoint] = []
@@ -216,8 +216,8 @@ public enum Metrics {
         return result
     }
 
-    /// The y range for a chart: the values with a little room, a flat line given some height, and only positive
-    /// bounds on a log scale.
+    /// The y range for a chart. It covers the values with a little padding, gives a flat line some height, and keeps
+    /// both bounds positive on a log scale.
     public static func domain(_ values: [Double], log: Bool = false) -> ClosedRange<Double> {
         let finite = values.filter { $0.isFinite && (!log || $0 > 0) }
         guard let low = finite.min(), let high = finite.max() else { return log ? 0.1...1 : 0...1 }
@@ -226,7 +226,7 @@ public enum Metrics {
         return (low - pad)...(high + pad)
     }
 
-    /// TensorBoard's smoothing: an exponential moving average with its start-up bias divided out.
+    /// Smooth the values the way TensorBoard does: an exponential moving average, corrected so early values are not pulled toward zero.
     public static func smooth(_ points: [MetricPoint], weight: Double) -> [MetricPoint] {
         guard weight > 0, weight < 1 else { return points }
         var average = 0.0
@@ -240,7 +240,7 @@ public enum Metrics {
     }
 }
 
-/// media.jsonl as a table: a row per step and a column per key.
+/// media.jsonl as a table, with one row per step and one column per key.
 public struct MediaGrid: Hashable, Sendable {
     public var steps: [Int]
     public var keys: [String]
@@ -256,13 +256,13 @@ public struct MediaGrid: Hashable, Sendable {
 
     public func entry(step: Int, key: String) -> MediaEntry? { cells["\(key)@\(step)"] }
 
-    /// A column's heading: the key without its prefix, or the whole key when another column would read the same.
+    /// A column's heading: the key without its prefix, or the full key if another column would get the same heading.
     public func label(_ key: String) -> String {
         let short = Metrics.shortName(key)
         return keys.contains { $0 != key && Metrics.shortName($0) == short } ? key : short
     }
 
-    /// The nearest earlier (offset -1) or later (+1) step with media in the same column.
+    /// The closest earlier (offset -1) or later (+1) step that has media in the same column.
     public func neighbor(of entry: MediaEntry, offset: Int) -> MediaEntry? {
         let column = steps.filter { cells["\(entry.key)@\($0)"] != nil }
         guard let index = column.firstIndex(of: entry.step) else { return nil }

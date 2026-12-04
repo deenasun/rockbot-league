@@ -1,10 +1,15 @@
-"""One episode's raw-to-dataset correspondence as JSON, for explaining (and drawing) how a demonstration becomes rows.
+"""Write a JSON file showing how one recorded episode turned into dataset rows. Useful for explaining or drawing the process.
 
 uv run python -m rockbot_core.data.example --episode data/raw/v1/wrong_side/episode_0001 --dataset data/dataset/v1.zarr
 
-For every dataset row of the episode: its time, the raw row and video frame it came from (frame i is states row i),
-the raw rows its labels came from, the named state values, and the waypoint labels as stored (ball-goal frame
-x, y, cos, sin) and converted back to the field frame. The rows are checked against the zarr before writing.
+For each dataset row from the episode, the file lists:
+
+- its time, and the raw row and video frame it came from (video frame i matches raw row i)
+- the raw rows its labels came from
+- the state values, by name
+- the waypoint labels as stored (x, y, cos, sin in the ball-goal frame) and converted back to field coordinates
+
+Before writing, the script checks that these rows match what is in the zarr.
 """
 
 from dataclasses import dataclass
@@ -27,16 +32,16 @@ from rockbot_core.learning.features import ACTION_NAMES, STATE_NAMES, action_to_
 
 @dataclass
 class ExampleConfig:
-    # Raw episode folder: data/raw/<collection>/<scene>/episode_<seed>.
+    # The raw episode folder, data/raw/<collection>/<scene>/episode_<seed>.
     episode: Path = Path("data/raw/v1/wrong_side/episode_0001")
-    # The zarr built from that collection.
+    # The zarr dataset built from that episode's collection.
     dataset: Path = Path("data/dataset/v1.zarr")
-    # Output file; default: <dataset name>_example_<scene>_<seed>.json beside the dataset.
+    # Where to write the result. Defaults to <dataset name>_example_<scene>_<seed>.json next to the dataset.
     out: Path | None = None
 
 
 def dataset_offset(dataset, source):
-    """Index of the episode's first (unmirrored) row in the zarr."""
+    """Return the zarr row index where this episode starts, ignoring mirrored copies."""
     data = load_dataset(dataset)
     starts = np.concatenate([[0], data.episode_ends[:-1]])
     for start, episode_source, mirrored in zip(starts, data.episode_source, data.episode_mirrored):

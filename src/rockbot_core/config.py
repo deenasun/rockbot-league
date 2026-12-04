@@ -1,4 +1,4 @@
-"""Load one configuration shared by core tools and every ROS node."""
+"""Load the configuration file that the command-line tools and every ROS node share."""
 
 import math
 from pathlib import Path

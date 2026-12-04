@@ -1,8 +1,8 @@
 import SwiftUI
 import RockbotKit
 
-/// Everything the top-down map can draw. Live fills the robot, ball, defender, plan, samples and trail; replay fills
-/// the paths and puts the markers where the timeline is.
+/// Everything the top-down map can draw. The Live screen fills in the robot, ball, defender, plan, samples and trail.
+/// The Replay screen fills in the paths and places the markers at the timeline's current time.
 struct MapScene: Equatable {
     var field: FieldSize = .standard
     var robot: Pose?
@@ -17,8 +17,8 @@ struct MapScene: Equatable {
     var scored = false
 }
 
-/// Field meters to view points: field center in the middle, x right, y up, the goal's depth kept on both ends so the
-/// field stays centered.
+/// Converts field meters to view points. The field's center is in the middle of the view, x points right and y points
+/// up. Space for the goal's depth is left at both ends, so the field stays centered.
 struct MapTransform {
     static let margin = 0.05
     let scale: Double
@@ -122,7 +122,7 @@ enum MapDrawing {
         if let robot = scene.robot { self.robot(robot, color: Theme.robot, map: map, context: &context) }
     }
 
-    /// The footprint as a faint disc and the heading as a solid triangle.
+    /// Draw the robot's outline as a faint disc and its heading as a solid triangle.
     static func robot(_ pose: Pose, color: Color, map: MapTransform, context: inout GraphicsContext) {
         let center = map.point(pose.x, pose.y)
         let radius = max(5, map.length(Field.robotRadius))

@@ -1,4 +1,4 @@
-"""A custom staging/align/push baseline; no Nav2 or pretrained policy required."""
+"""A hand-written planner: get behind the ball, line up with the goal, then push. It needs no Nav2 or trained model."""
 
 import math
 
@@ -35,7 +35,7 @@ class GeometricPlanner:
                 if self.ball_radius <= along <= width - self.ball_radius
                 else "past_goal_outside_mouth",
             )
-        # Aim beyond the goal line so proximity never substitutes for a crossing.
+        # Aim past the goal line, so getting the ball close to the goal is never mistaken for scoring.
         goal = goal_center + normal * (self.ball_radius + 0.1)
         delta = goal - ball
         distance = np.linalg.norm(delta)
@@ -55,8 +55,8 @@ class GeometricPlanner:
             heading = math.atan2(u[1], u[0])
             aligned = np.dot(rel, u) < 0 and abs(lateral) < 0.045
             if phase == "push":
-                # The ball is expected to move during contact; keep the push mode
-                # for this short rollout and reassess it on the next observation.
+                # The ball will move while the robot pushes it. Keep pushing for this short plan and
+                # decide again at the next observation.
                 target = goal
             elif aligned and np.linalg.norm(xy - behind) < 0.06:
                 if abs(wrap(heading - p.theta)) < 0.15:
@@ -78,8 +78,8 @@ class GeometricPlanner:
                     if clearance < self.ball_clearance:
                         side = np.array([-u[1], u[0]])
                         longitudinal = float(np.dot(rel, u))
-                        # First go outward on the current side of the ball. A direct
-                        # diagonal to a behind-ball waypoint can cut through its disk.
+                        # First move sideways, staying on the robot's side of the ball. Driving straight to
+                        # a point behind the ball could cut through the ball.
                         route_x = (
                             max(longitudinal, self.ball_clearance + 0.02)
                             if abs(lateral) < self.ball_clearance + 0.07 and longitudinal > -0.05
@@ -95,7 +95,7 @@ class GeometricPlanner:
             vector = target - xy
             desired = heading if phase == "align" else math.atan2(vector[1], vector[0])
             error = wrap(desired - p.theta)
-            # Rotate first: every rollout segment satisfies unicycle kinematics.
+            # Turn in place first, then drive, so every step is a motion a two-wheeled robot can actually make.
             angular = float(
                 np.clip(error / 0.25, -self.limits.max_angular, self.limits.max_angular)
             )
