@@ -23,3 +23,18 @@ Thumbs.db
 .venv/
 venv/
 env/
+
+# Captures, models and local calibration
+data/
+checkpoints/
+output/
+dist/
+.ruff_cache/
+.superpowers/
+config/*.local.yaml
+*.bag
+*.db3
+*.mcap
+*.pt
+*.npz
+*tests/
