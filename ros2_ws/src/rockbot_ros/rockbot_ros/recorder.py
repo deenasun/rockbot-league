@@ -6,9 +6,9 @@ from geometry_msgs.msg import Twist
 from rockbot_interfaces.msg import GameState
 from std_srvs.srv import SetBool, Trigger
 
-from rockbot.control import fresh
-from rockbot.dataset import EpisodeCapture, EpisodeWriter
-from rockbot.types import Command
+from rockbot_core.control import fresh
+from rockbot_core.dataset import EpisodeCapture, EpisodeWriter
+from rockbot_core.types import Command
 
 from .common import ConfiguredNode, run
 from .conversions import state_from_msg

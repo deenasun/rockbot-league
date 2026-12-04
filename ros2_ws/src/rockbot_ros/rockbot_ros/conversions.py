@@ -7,7 +7,7 @@ from geometry_msgs.msg import Point, Twist, Vector3
 from geometry_msgs.msg import Pose2D as PoseMsg
 from rockbot_interfaces.msg import GameState, TimedTrajectory
 
-from rockbot.types import Pose2D, State, Trajectory
+from rockbot_core.types import Pose2D, State, Trajectory
 
 
 def seconds(stamp):

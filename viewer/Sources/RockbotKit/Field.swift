@@ -1,6 +1,6 @@
 import Foundation
 
-/// Field geometry, robot limits and rates, the same numbers as rockbot/field.py.
+/// Field geometry, robot limits and rates, the same numbers as rockbot_core/field.py.
 public enum Field {
     public static let length = 2.0
     public static let width = 1.5
@@ -85,7 +85,7 @@ public func wrapAngle(_ angle: Double) -> Double {
     return value - .pi
 }
 
-/// The goal_scored test from rockbot/field.py.
+/// The goal_scored test from rockbot_core/field.py.
 public func goalScored(_ ball: Position, field: FieldSize = .standard) -> Bool {
     ball.x > field.length / 2 && abs(ball.y) < field.goalWidth / 2
 }

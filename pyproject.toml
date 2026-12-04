@@ -20,8 +20,8 @@ offline = ["torch>=2.6,<3", "mujoco>=4.1,<5", "zarr>=3.1,<4", "numpy>=2,<3", "ty
 lab = ["numpy>=1.24,<2","colcon-common-extensions>=0.3,<0.4", "setuptools>=68,<80", "empy==3.3.4", "lark>=1,<2", "catkin-pkg>=1,<2"]
 
 [project.scripts]
-rockbot = "rockbot.cli:main"
-rockbot-train = "rockbot.learning.train:main"
+rockbot = "rockbot_core.cli:main"
+rockbot-train = "rockbot_core.learning.train:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -37,7 +37,7 @@ line-length = 100
 
 
 [tool.setuptools.package-data]
-"rockbot.sim" = ["assets/*.xml", "assets/textures/*.png", "scenes/*.yaml"]
+"rockbot_core.sim" = ["assets/*.xml", "assets/textures/*.png", "scenes/*.yaml"]
 
 [tool.uv]
 # uv manages the offline (simulation and training) environment. The lab uses

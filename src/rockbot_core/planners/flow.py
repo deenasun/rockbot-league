@@ -1,0 +1,102 @@
+"""The learned planner: a flow-matching or MSE checkpoint behind the Planner interface.
+
+FlowPlanner("runs/flow-v1") loads the newest checkpoint of a run; a .pt path loads that one. A checkpoint holds the
+model weights, the training config, the normalizer, the feature names it was trained on and whether the network
+predicts waypoint positions relative to the robot. Sampling noise comes from a generator seeded by reset(seed), so the
+same seed gives the same chunks for the same states.
+"""
+
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from rockbot_core.field import FieldState
+from rockbot_core.learning.data import Normalizer
+from rockbot_core.learning.features import (
+    ACTION_NAMES,
+    STATE_NAMES,
+    action_to_waypoints,
+    offsets_to_action,
+    state_to_features,
+)
+from rockbot_core.learning.model import build_policy
+from rockbot_core.planners.interface import Planner
+
+
+def find_checkpoint(path):
+    """A .pt file as given, or the newest step_*.pt in a run folder or its checkpoints/ folder."""
+    path = Path(path)
+    if path.is_file():
+        return path
+    folder = path / "checkpoints" if (path / "checkpoints").is_dir() else path
+    checkpoints = sorted(folder.glob("step_*.pt"))
+    if not checkpoints:
+        raise FileNotFoundError(f"no step_*.pt checkpoints in {folder}")
+    return checkpoints[-1]
+
+
+def load_policy(path, device="cpu"):
+    checkpoint = torch.load(find_checkpoint(path), map_location=device, weights_only=True)
+    if checkpoint["state_names"] != STATE_NAMES or checkpoint["action_names"] != ACTION_NAMES:
+        raise ValueError(f"{path} was trained on other features: {checkpoint['state_names']}")
+    if (checkpoint["state_dim"], checkpoint["action_dim"], checkpoint["chunk_size"]) != (12, 4, 8):
+        raise ValueError("checkpoint dimensions must be 12 features and eight x/y/cos/sin poses")
+    policy = build_policy(
+        checkpoint["policy_type"],
+        state_dim=checkpoint["state_dim"],
+        action_dim=checkpoint["action_dim"],
+        chunk_size=checkpoint["chunk_size"],
+        hidden_dims=checkpoint["hidden_dims"],
+        time_dim=checkpoint["time_dim"],
+    )
+    policy.load_state_dict(checkpoint["model"])
+    policy.to(device).eval()
+    normalizer = Normalizer.from_dict(checkpoint["normalizer"])
+    if normalizer.state_mean.shape != (12,) or normalizer.action_mean.shape != (8, 4):
+        raise ValueError("invalid checkpoint normalizer: shapes differ from the network")
+    return policy, normalizer, checkpoint
+
+
+class FlowPlanner(Planner):
+    def __init__(self, checkpoint_path, num_steps=10, device="cpu", seed=None):
+        self.checkpoint_path = find_checkpoint(checkpoint_path)
+        self.device = torch.device(device)
+        self.policy, self.normalizer, self.checkpoint = load_policy(
+            self.checkpoint_path, self.device
+        )
+        if num_steps < 1:
+            raise ValueError("Euler step count must be positive")
+        self.num_steps = num_steps
+        self.name = self.policy.policy_type
+        self.reset(seed)
+
+    def reset(self, seed=None):
+        super().reset(seed)
+        self.generator = torch.Generator().manual_seed(int(self.rng.integers(2**62)))
+        self.plan_seconds = []
+
+    def plan(self, state: FieldState) -> np.ndarray:
+        return self.plan_samples(state, 1)[0]
+
+    def plan_samples(self, state: FieldState, count: int) -> np.ndarray:
+        start = time.perf_counter()
+        features = state_to_features(state)
+        states = (
+            torch.as_tensor(self.normalizer.normalize_state(features))
+            .repeat(count, 1)
+            .to(self.device)
+        )
+        size = self.policy.chunk_size * self.policy.action_dim
+        noise = torch.randn(count, size, generator=self.generator).to(self.device)
+        with torch.no_grad():
+            actions = self.policy.sample_actions(states, num_steps=self.num_steps, noise=noise)
+        actions = self.normalizer.denormalize_action(actions.cpu().numpy())
+        if self.checkpoint["relative_waypoints"]:
+            actions = offsets_to_action(actions, features)
+        if not np.isfinite(actions).all():
+            raise ValueError("nonfinite learned waypoints")
+        waypoints = action_to_waypoints(actions, np.asarray(state.ball)[:2], state.goal)
+        self.plan_seconds.append(time.perf_counter() - start)
+        return waypoints

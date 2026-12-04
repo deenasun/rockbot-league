@@ -14,7 +14,7 @@ public enum SimError: LocalizedError, Equatable {
     }
 }
 
-/// The live viewer protocol of rockbot/sim/server.py: JSON over plain HTTP on 127.0.0.1.
+/// The live viewer protocol of rockbot_core/sim/server.py: JSON over plain HTTP on 127.0.0.1.
 public final class SimClient: Sendable {
     public let base: URL
     private let session: URLSession

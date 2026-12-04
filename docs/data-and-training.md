@@ -43,10 +43,10 @@ Images can use substantial disk space, and recorded data is ignored by Git. `roc
 
 Copy the episodes to the training machine and set up the environment from [the simulation guide](simulation-and-training.md). Keep the final 20-start evaluation trials out of the training data so they remain a separate test of the planner.
 
-`rockbot.data.build_dataset` combines simulated episodes (`--raw`) and real JSONL recordings (`--real`) into one Zarr dataset. Both options accept several folders; leave out a source you do not have:
+`rockbot_core.data.build_dataset` combines simulated episodes (`--raw`) and real JSONL recordings (`--real`) into one Zarr dataset. Both options accept several folders; leave out a source you do not have:
 
 ```bash
-uv run python -m rockbot.data.build_dataset \
+uv run python -m rockbot_core.data.build_dataset \
   --raw data/raw/v1 --real data/episodes \
   --out data/dataset/combined.zarr --mirror
 ```
@@ -68,7 +68,7 @@ A checkpoint is a saved model. With a trained checkpoint from simulation, there 
 1. **Unchanged checkpoint.** Evaluate it without any further training:
 
    ```bash
-   uv run python -m rockbot.learning.experiments \
+   uv run python -m rockbot_core.learning.experiments \
      --pretrained checkpoints/team-flow.pt --dataset data/dataset/combined.zarr \
      --episodes 5 --seed 1000 --output runs/pretrained-evaluation.json
    ```
@@ -91,7 +91,7 @@ A checkpoint is a saved model. With a trained checkpoint from simulation, there 
 Then compare all three on the same scenes and seeds:
 
 ```bash
-uv run python -m rockbot.learning.experiments \
+uv run python -m rockbot_core.learning.experiments \
   --pretrained checkpoints/team-flow.pt --finetuned runs/finetuned --scratch runs/scratch \
   --dataset data/dataset/combined.zarr --episodes 5 --seed 1000 \
   --output runs/three-experiments.json
@@ -99,7 +99,7 @@ uv run python -m rockbot.learning.experiments \
 
 The comparison reports the error on held-out examples and, in simulation, the success rate, time to score, planning time and fallback fraction. Simulated runs use the deployment navigator and estimator, but their robot and ball positions come from the simulator rather than from camera images, so they do not test camera detection.
 
-To check wiring before a trained checkpoint is available, create an untrained placeholder with `python -m rockbot.learning.placeholder --output checkpoints/placeholder-flow.pt`. It loads and plans like a real checkpoint but almost always falls back; never report results from it.
+To check wiring before a trained checkpoint is available, create an untrained placeholder with `python -m rockbot_core.learning.placeholder --output checkpoints/placeholder-flow.pt`. It loads and plans like a real checkpoint but almost always falls back; never report results from it.
 
 ## Try a checkpoint on the robot
 

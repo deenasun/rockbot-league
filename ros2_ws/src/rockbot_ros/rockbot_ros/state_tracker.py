@@ -8,7 +8,7 @@ from rockbot_interfaces.msg import GameState
 from sensor_msgs.msg import Image, Imu
 from std_srvs.srv import Trigger
 
-from rockbot.perception import Tracker
+from rockbot_core.perception import Tracker
 
 from .common import ConfiguredNode, run
 from .conversions import seconds, state_to_msg

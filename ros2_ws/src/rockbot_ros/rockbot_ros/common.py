@@ -3,7 +3,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 
-from rockbot.config import limits_from_config, load_config
+from rockbot_core.config import limits_from_config, load_config
 
 
 class ConfiguredNode(Node):

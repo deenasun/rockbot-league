@@ -9,7 +9,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_srvs.srv import Trigger
 
-from rockbot.capture import CalibrationCapture
+from rockbot_core.capture import CalibrationCapture
 
 from .common import run
 

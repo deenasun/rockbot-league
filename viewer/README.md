@@ -11,7 +11,7 @@ build/Rockbot.app/Contents/MacOS/Rockbot --snapshot build/snapshots   # every sc
 open -n -g ~/Applications/Rockbot.app                # run it without bringing it to the front
 ```
 
-The sim server it connects to: `cd .. && uv run python -m rockbot.sim.server --port 8765`.
+The sim server it connects to: `cd .. && uv run python -m rockbot_core.sim.server --port 8765`.
 
 ## Sections
 

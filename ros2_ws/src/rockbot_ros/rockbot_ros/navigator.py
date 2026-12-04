@@ -11,9 +11,9 @@ from std_msgs.msg import String
 from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from rockbot.control import Navigator
-from rockbot.lidar import scan_points
-from rockbot.types import Command, Scan
+from rockbot_core.control import Navigator
+from rockbot_core.lidar import scan_points
+from rockbot_core.types import Command, Scan
 
 from .common import ConfiguredNode, run
 from .conversions import plan_from_msg, planar_transform, seconds, state_from_msg, twist

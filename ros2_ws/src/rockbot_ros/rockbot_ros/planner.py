@@ -3,8 +3,8 @@ import time
 from rockbot_interfaces.msg import GameState, TimedTrajectory
 from std_msgs.msg import String
 
-from rockbot.control import fresh
-from rockbot.planning import GeometricPlanner
+from rockbot_core.control import fresh
+from rockbot_core.planning import GeometricPlanner
 
 from .common import ConfiguredNode, run
 from .conversions import plan_to_msg, state_from_msg
@@ -19,7 +19,7 @@ class PlannerNode(ConfiguredNode):
         if kind == "flow":
             import torch
 
-            from rockbot.learning.flow import FlowPlanner
+            from rockbot_core.learning.flow import FlowPlanner
 
             torch.set_num_threads(1)
             self.planner = FlowPlanner(

@@ -97,7 +97,7 @@ Update `config/field.local.yaml` with the measurements and settings for this fie
 - The robot tag's height, its forward and sideways offset from the base center, and its mounting angle, `mounting_yaw`.
 - The ball radius and color limits. HSV describes hue, saturation and brightness; the area and circularity thresholds help reject colored shapes that are unlikely to be the ball.
 - A distinct color for two patches placed **on the floor** at the goal opening.
-- The allowed goal width and `robot_radius`, a circle around the wheel axle that contains the robot and its ball guide. The navigator uses this circle for LiDAR obstacles; wall, goal and defender checks use the Burger's measured outline in `src/rockbot/motion/feasibility.py`.
+- The allowed goal width and `robot_radius`, a circle around the wheel axle that contains the robot and its ball guide. The navigator uses this circle for LiDAR obstacles; wall, goal and defender checks use the Burger's measured outline in `src/rockbot_core/motion/feasibility.py`.
 
 The tracker treats the decoded tag's top edge as the forward direction, then applies `mounting_yaw`. Rotate the robot in place to check that the reported heading matches its actual direction. Field positions use meters. The +x direction points toward the scoring end, +y points left when facing +x, and heading increases counterclockwise. The tracker orders the goal posts by y, and the planner scores toward +x. The origin is the center of the field. The goal is nominally at x = 1.0 m, between y = -0.2 m and y = 0.2 m, but the tracker uses the post positions it measures. The robot may drive into the goal opening as long as it stays clear of the posts and the back of the goal.
 
