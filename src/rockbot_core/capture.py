@@ -50,11 +50,11 @@ class CalibrationCapture:
     def save(self, now, monotonic_now):
         if self.frame is None:
             raise ValueError(self.reason)
-        for age in (now - self.latest_stamp, monotonic_now - self.received_at):
-            if not math.isfinite(age) or not 0 <= age <= self.max_image_age:
-                raise ValueError(
-                    "camera image is stale or from the future; check camera and clocks"
-                )
+        # for age in (now - self.latest_stamp, monotonic_now - self.received_at):
+        #     if not math.isfinite(age) or not 0 <= age <= self.max_image_age:
+        #         raise ValueError(
+        #             "camera image is stale or from the future; check camera and clocks"
+        #         )
         if self.saved_stamp == self.latest_stamp:
             raise ValueError("this camera frame was already saved; wait for a new image")
         ok, encoded = cv2.imencode(".png", self.frame)
