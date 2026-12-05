@@ -1,12 +1,14 @@
-# Set up and run the robot
+# Lab runbook
 
-This guide takes you from workstation setup to a first controlled drive. Start the camera and check its measurements before enabling movement.
+This runbook has two parts. **One-time setup** prepares the workstation, the camera and the field; redo a step only when what it covers changes. **Every session** is the checklist to follow each time you drive the robot.
 
-Run the project's ROS programs, called **nodes**, on the lab workstation inside its preconfigured Distrobox and ROS environment. Use an SSH connection to the TurtleBot only to start its base hardware and, if needed, its onboard camera.
+The project's ROS programs (**nodes**) run on the lab workstation, inside its Distrobox. You SSH into the TurtleBot only to start its base hardware.
 
-## Prepare the workstation
+## One-time setup
 
-Copy or clone this repository onto the workstation. Leave out the laptop's `.venv`, recorded data and build output; the workstation needs its own Python environment and build. Run these commands from the repository root in a bash terminal:
+### 1. Workstation
+
+From the repository root, in a bash terminal:
 
 ```bash
 source /opt/ros/turtlebot3_ws/install/setup.bash
@@ -18,171 +20,212 @@ source scripts/lab_env.sh
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q
 ```
 
-The setup script creates a `.venv` virtual environment using the workstation's `/usr/bin/python3`. The `--system-site-packages` option lets it use the ROS libraries already installed on that machine. The build script then runs `colcon`, the ROS build tool, with the venv's Python, so the built nodes can import `rockbot_core`.
+The last line is an optional check that the built messages convert correctly and that the navigator sends nothing while motion is disabled. Rerun `scripts/build_ros.sh` after pulling changes to `ros2_ws/` or `GameState.msg`.
 
-The last command is an optional check that takes a few seconds. It confirms that the built ROS messages convert correctly and that the navigator sends no motion commands while motion is disabled. 
+**Gotcha:** start every pytest command on the workstation with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The venv can see ROS's system-wide Python packages, and pytest tries to load ROS's plugins (such as launch_testing), which fail with the newer pytest. Our tests don't need them.
 
-**Gotcha:** on the workstation, start every pytest command with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` (for example `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q`). The workstation virtual environment can see the Python packages ROS installs system-wide. Pytest loads any plugins it finds installed system-wide before it runs tests. ROS plugins such as launch_testing were written for an older version of pytest, so the plugins fail to load and the run stops; however, our tests don't need ROS's plugins -- the variable tells pytest to skip that scan.
-
-The project expects the lab installation to provide ROS, `cv_bridge` for converting images, `tf2_ros` for coordinate transforms and the ROS message generators.
-
-If the lab workstation does not include `usb_cam` (the ROS executable for the overhead camera), install `usb_cam` inside the Distrobox, along with `v4l-utils`, which provides the `v4l2-ctl` tool used below to inspect the camera:
+If `ros2 pkg executables usb_cam` doesn't list `usb_cam_node_exe`, install the camera driver inside the Distrobox. Do this again whenever the lab rebuilds the Distrobox:
 
 ```bash
 sudo apt update && sudo apt install ros-humble-usb-cam v4l-utils
-ros2 pkg executables usb_cam    # Expect: usb_cam usb_cam_node_exe
 ```
 
-If `ros2 pkg executables usb_cam` says the package is not found, the driver is not installed. Plugging in a camera does not change this. If the lab rebuilds the Distrobox, install it again.
+### 2. Overhead camera settings
 
-In each new workstation terminal, enter this repository and run `source scripts/lab_env.sh`. This loads the project environment and sets both `TURTLEBOT_MODEL` and `TURTLEBOT3_MODEL` to `burger`.
-
-## Start the robot's base hardware
-
-Connect to the assigned robot in a separate terminal and start its base:
+Plug the C922 into the workstation, then list its device path and supported formats:
 
 ```bash
-# Separate terminal, replacing ROBOT_NAME with the assigned robot.
+v4l2-ctl --list-devices                        # use the first path listed for the C922
+v4l2-ctl -d /dev/video0 --list-formats-ext
+```
+
+Copy the values into `config/overhead_camera.yaml`:
+
+| Setting | Value |
+| --- | --- |
+| `video_device` | The first device path, such as `/dev/video0`. The second path carries metadata, not images. |
+| `pixel_format` | `mjpeg2rgb` if `MJPG` is listed (it is on the C922), otherwise `yuyv2rgb`. |
+| `image_width`, `image_height` | A listed resolution. 640x480 works. Larger makes tags sharper but slower to process. |
+| `framerate` | A listed rate for that resolution. 20 is enough. |
+
+### 3. Camera calibration
+
+Redo this after changing the resolution, focus or lens.
+
+1. Start the camera driver (see [every session, step 3](#3-start-the-camera)).
+2. In another terminal, start the capture node:
+
+   ```bash
+   ros2 run rockbot_ros calibration_capture --ros-args \
+     -p image_topic:=/overhead/image_raw -p output_dir:="$PWD/data/calibration"
+   ```
+
+3. Hold a printed checkerboard in view, wait for a sharp image in `rqt_image_view`, and save the frame:
+
+   ```bash
+   ros2 service call /calibration_capture/save std_srvs/srv/Trigger '{}'
+   ```
+
+   Save at least eight views, moving the board around the image and changing its distance and tilt.
+4. Stop the capture node with Ctrl-C and compute the calibration from the folder it printed:
+
+   ```bash
+   rockbot calibrate data/calibration/YOUR_CAPTURE_DIRECTORY \
+     --cols 7 --rows 6 --square 0.025 --output config/field.local.yaml
+   ```
+
+   `--cols` and `--rows` count the board's **inner** corners, and `--square` is one square's side in meters. The command starts from `config/field.yaml` and writes the result to `config/field.local.yaml`, your own config for this field. If that file already exists, add `--config config/field.local.yaml` so your other settings are kept.
+
+The command prints the RMS reprojection error in pixels; under about 1 pixel is usually a good fit. A good fit doesn't prove field positions are right, so you still check them in [every session, step 4](#4-preview-without-motion).
+
+### 4. Field markers
+
+The field is 2.0 m by 1.5 m, measured between the inside faces of the walls. The planners and the learned model assume this size, so move the camera rather than shrinking the field if it can't see everything.
+
+**Coordinates.** The field's center is (0, 0). Facing the goal, +x points toward the goal and +y points left. The walls are at x = −1.0 and +1.0 and y = −0.75 and +0.75. The goal opening is at x = 1.0, between y = −0.2 and +0.2.
+
+The tracker needs these markers, all in view of the camera:
+
+| Marker | Default ID | Where it goes |
+| --- | --- | --- |
+| Corner tags | 0, 1, 2, 3 | Flat on the floor, one near each corner, inside the walls |
+| Robot tag | 10 | Flat on the Burger's top plate, facing up, printed top edge toward the robot's front |
+| Defender tag (only with a defender) | 11 | On top of the defender, mounted the same way and at the same height as the robot tag |
+| Goal patches | none | Two pieces of solid matte color on the floor, one centered under each goal post |
+
+With the default IDs, tag 0 is far-end right, tag 1 is goal-end right, tag 2 is goal-end left and tag 3 is far-end left. You can use any IDs; see step 5.
+
+**Printing tags.** Tag images are in `src/rockbot_core/sim/assets/textures/` (`aruco_<id>.png`), or use any ArUco generator with the 4x4 dictionary (50 markers). Print the black square at 10 cm for corner tags and 8 cm for robot tags, at 100% scale with "fit to page" off, and check it with a ruler. In the PNGs the black square is 6/8 of the image width, so print the whole image at about 13.3 cm or 10.7 cm. Keep the white border, which detection needs, and use matte paper to avoid glare.
+
+**Goal patches.** Use a matte color that appears nowhere else in view and is far from the ball's orange. Blue is the default. Green also works. Avoid red: its hue wraps around, and one color range can't cover it.
+
+**Measure each corner tag's center.**
+
+1. Lightly draw the two diagonals of the black square. Its center is where they cross. Use the black square's corners, not the paper's.
+2. Measure from that center to the inside faces of the two nearest walls, square to each wall.
+3. Convert the two distances (in meters) to field coordinates:
+
+   | Corner | x | y |
+   | --- | --- | --- |
+   | Far end, right | −1.0 + far-wall distance | −0.75 + right-wall distance |
+   | Goal end, right | 1.0 − goal-wall distance | −0.75 + right-wall distance |
+   | Goal end, left | 1.0 − goal-wall distance | 0.75 − left-wall distance |
+   | Far end, left | −1.0 + far-wall distance | 0.75 − left-wall distance |
+
+   For example, a goal-end, right-corner tag 9 cm from the goal wall and 7 cm from the right wall is at x = 1.0 − 0.09 = 0.91, y = −0.75 + 0.07 = −0.68.
+4. Check: measure both diagonals between opposite tag centers with the tape. Each should match √((x₂ − x₁)² + (y₂ − y₁)²) from your coordinates to within about 1 cm. For the defaults `[-0.92, -0.67]` and `[0.92, 0.67]`, that is 2.28 m. If not, remeasure.
+
+**Measure the robot tag.** Measure the height from the floor to the tag's surface (about 0.21 m on the Burger). If the tag isn't centered over the wheel axle, measure how far it sits forward of and to the left of the axle's center.
+
+### 5. Field config
+
+Edit `config/field.local.yaml` (Git ignores it):
+
+| Key | What to set |
+| --- | --- |
+| `field.corner_ids` | The four corner tag IDs, in order around the field's edge. |
+| `field.corner_xy` | Each corner tag's measured center, in the same order as `corner_ids`. |
+| `tags.dictionary` | The ArUco set, `DICT_4X4_50` by default. IDs must exist in it (0 to 49 for this set); other IDs are never detected. |
+| `tags.robot_id`, `tags.defender_id` | Must differ from each other and from the corner IDs. |
+| `tags.robot_height` | The robot tag's measured height. |
+| `tags.offset_xy` | The tag's offset from the axle center, `[forward, left]`, in meters. |
+| `tags.mounting_yaw` | 0 if the tag's top edge faces forward; otherwise its rotation in radians. |
+| `ball`, `goal` | OpenCV HSV color ranges: hue 0–179, saturation and brightness 0–255. Adjust them while looking at the camera image under the lab's lighting. |
+
+Leave the speed `limits` at their defaults (0.22 m/s and 2.84 rad/s, the Burger's maximum); learned plans are trained at those speeds.
+
+## Every session
+
+Run `source scripts/lab_env.sh` from the repository root in **every** new workstation terminal.
+
+### 1. Start the robot base
+
+In its own terminal, and keep it open:
+
+```bash
 ssh ROBOT_NAME@ROBOT_NAME
 ros2 launch turtlebot3_bringup robot.launch.py
 ```
 
-Keep that terminal open. The project uses an overhead camera connected to the workstation, so you do not need to start the robot's onboard camera.
-
-Back on the workstation, check the available **topics**, the named streams of ROS messages, and the LiDAR coordinate transform:
+### 2. Check the robot's topics
 
 ```bash
-ros2 topic list -t
+ros2 topic echo /scan --once              # note header.frame_id
+ros2 run tf2_ros tf2_echo base_link base_scan    # use the frame_id from /scan
+ros2 topic echo /odom --once
+ros2 topic echo /imu --once
 ros2 topic info /cmd_vel --verbose
-ros2 topic info /scan --verbose
-ros2 topic echo /scan --once
-ros2 run tf2_ros tf2_echo base_link base_scan
 ```
 
-Replace `base_scan` with the frame name shown in the scan message's `header.frame_id`. A **frame** defines the origin and axes used to describe a position. The navigator needs a transform from the LiDAR frame into `base_link`, the robot's base frame, at the time the scan was taken. ROS's TF system supplies that transform.
+Each should print without hanging. If the robot uses other topic names, pass `odom_topic:=`, `imu_topic:=`, `scan_topic:=` or `cmd_vel_topic:=` to the launch commands below. The robot and workstation clocks must be in sync; the navigator rejects stale or future timestamps.
 
-The subscriber uses ROS sensor-data settings, which favor recent measurements, and expects a horizontal scan covering nearly 360 degrees. The navigator stops if it cannot obtain the transform, receives unusable or too-close readings, or loses recent sensor data. Keep the robot and workstation clocks synchronized so their timestamps can be compared; timestamps in the future are also rejected.
-
-The tracker also subscribes to `/odom` and `/imu`. It reads the robot's forward speed and turn rate from the odometry twist, which is in the robot's own frame, and the turn rate from the IMU's z axis. Check that both topics are publishing with `ros2 topic echo /odom --once` and `ros2 topic echo /imu --once`. If the robot publishes them under other names, pass `odom_topic:=` and `imu_topic:=` to the launch commands below.
-
-## Set up and calibrate the overhead camera
-
-Plug the C922 into the workstation and position the tripod so the image includes all four field tags, the robot tag, the ball and both goal patches. The planners and the learned model assume a 2.0 m by 1.5 m field, so move the camera rather than shrinking the field if it cannot see everything.
-
-Find the camera's device path, then the image formats it supports:
-
-```bash
-v4l2-ctl --list-devices
-v4l2-ctl -d /dev/video0 --list-formats-ext
-```
-
-The first command lists each camera with its device paths. The C922 usually appears with two, such as `/dev/video0` and `/dev/video1`; use the first, since the second carries metadata, not images. The second command lists each pixel format with the resolutions and frame rates the camera supports at it. Copy these values into `config/overhead_camera.yaml`:
-
-| Setting | What to put there |
-| --- | --- |
-| `video_device` | The device path from `--list-devices`. |
-| `pixel_format` | `mjpeg2rgb` if the formats include `MJPG`, which the C922 does. Use `yuyv2rgb` if only `YUYV` is listed. |
-| `image_width`, `image_height` | A resolution listed under that format. The C922 works at 640x480. A larger size makes the tags sharper but takes longer to process. |
-| `framerate` | A frame rate listed for that resolution. The tracker does not need more than 20. |
-
-Then start the driver:
+### 3. Start the camera
 
 ```bash
 ros2 run usb_cam usb_cam_node_exe --ros-args \
   --params-file "$PWD/config/overhead_camera.yaml" -r __ns:=/overhead
 ```
 
-Check that images are arriving from another terminal:
+In another terminal:
 
 ```bash
-ros2 topic hz /overhead/image_raw     # Expect about the configured frame rate
+ros2 topic hz /overhead/image_raw         # about the configured frame rate
 ros2 run rqt_image_view rqt_image_view /overhead/image_raw
 ```
 
-You can also use RViz, the ROS visualization tool, to inspect `/overhead/image_raw`. Confirm that this is the overhead view; camera topics named after a robot's fruit name usually come from its onboard camera.
+Confirm that it's the overhead view and that all four corner tags, both goal patches, the robot tag and the ball are visible.
 
-The camera calibration tells the tracker how the lens maps points into the image. To measure it, take several images of a checkerboard with known dimensions. Start this project's capture node in a separate terminal. It only needs the camera and Rockbot environment, so you can use it before setting up field tracking or robot localization:
-
-```bash
-ros2 run rockbot_ros calibration_capture --ros-args \
-  -p image_topic:=/overhead/image_raw \
-  -p output_dir:="$PWD/data/calibration"
-```
-
-Leave the capture node running. Position the checkerboard and wait for a sharp image in RViz. Then save that view from another terminal with the Rockbot environment loaded:
+### 4. Preview without motion
 
 ```bash
-ros2 service call /calibration_capture/save std_srvs/srv/Trigger '{}'
+ros2 launch rockbot_ros bringup.launch.py \
+  config:="$PWD/config/field.local.yaml" \
+  robot_name:=ROBOT_NAME output_dir:="$PWD/data/episodes"
 ```
 
-Repeat for at least eight views, moving the checkerboard across the image and varying its distance and tilt. Each successful call prints the saved PNG's path. The tool rejects missing, old or already-saved frames and creates a new directory for each session.
-
-Stop the capture node with Ctrl-C. Replace `YOUR_CAPTURE_DIRECTORY` below with the directory it printed, then calculate the camera calibration:
-
-```bash
-rockbot calibrate data/calibration/YOUR_CAPTURE_DIRECTORY \
-  --cols 7 --rows 6 --square 0.025 --output config/field.local.yaml
-```
-
-`--cols` and `--rows` count the checkerboard's **inner corners**, and `--square` gives a square's side length in meters. Match these values to your printed board.
-
-The command reports the RMS reprojection error: a measure, in pixels, of how closely the fitted camera model matches the detected checkerboard corners. Use it to assess the fit, then check field positions against tape measurements. A small fitting error does not by itself establish accurate field coordinates. Recalibrate after changing resolution, focus or the lens, and recheck measurements after moving the tripod. The overhead camera needs its own calibration.
-
-Update `config/field.local.yaml` with the measurements and settings for this field:
-
-- The field width and height, and the coordinates of the four corner-tag **centers**, listed in order around the field's edge.
-- The ArUco tag IDs and dictionary, which identifies the set of printed patterns. The default is `DICT_4X4_50`, with tag 10 on the robot and tag 11 on the defender, if there is one. Check that your tags use it.
-- The robot tag's height, its forward and sideways offset from the base center, and its mounting angle, `mounting_yaw`.
-- The ball radius and color limits. HSV describes hue, saturation and brightness; the area and circularity thresholds help reject colored shapes that are unlikely to be the ball.
-- A distinct color for two patches placed **on the floor** at the goal opening.
-- The allowed goal width and `robot_radius`, a circle around the wheel axle that contains the robot and its ball guide. The navigator uses this circle for LiDAR obstacles; wall, goal and defender checks use the Burger's measured outline in `src/rockbot_core/motion/feasibility.py`.
-
-The tracker treats the decoded tag's top edge as the forward direction, then applies `mounting_yaw`. Rotate the robot in place to check that the reported heading matches its actual direction. Field positions use meters. The +x direction points toward the scoring end, +y points left when facing +x, and heading increases counterclockwise. The tracker orders the goal posts by y, and the planner scores toward +x. The origin is the center of the field. The goal is nominally at x = 1.0 m, between y = -0.2 m and y = 0.2 m, but the tracker uses the post positions it measures. The robot may drive into the goal opening as long as it stays clear of the posts and the back of the goal.
-
-When it starts, the tracker uses the four field tags to find a **homography**, a mapping from image pixels to positions on the flat field. It also estimates the camera's position and corrects for the robot tag and ball being above the floor. This assumes a flat field, a horizontal robot tag and correctly measured heights. Check the reported positions at several places on the field. All four corner tags and both goal patches must be visible when the tracker starts. It then keeps those measurements, so later frames can hide a corner tag or a goal patch. The robot and the ball are tracked separately: losing sight of one does not invalidate the other. If you move the camera or the goal, clear the stored measurements so the tracker measures them again:
+The tracker measures the field the first time it sees all four corner tags, and the goal the first time it sees both patches. It keeps those measurements, so afterwards people or the robot may block the markers. If you move the camera, a tag or the goal, reset so it measures again:
 
 ```bash
 ros2 service call /rockbot/reset_calibration std_srvs/srv/Trigger '{}'
 ```
 
-## Preview before enabling motion
+Check, using `ros2 topic echo`:
 
-Start the project without sending movement commands to the robot:
+- [ ] `/rockbot/state` reports the robot and ball where they are. Place them on a few measured spots (the center, near each corner); positions should match within about 1 cm.
+- [ ] Turning the robot in place changes the reported heading in the same direction (counterclockwise is positive).
+- [ ] `/rockbot/trajectory` shows a sensible plan, and `/rockbot/candidate_cmd_vel` shows the commands the navigator would send.
+- [ ] Covering the robot tag stops the candidate commands within 0.75 s. Covering the ball stops them within 0.4 s. Covering a corner tag changes nothing.
 
-```bash
-ros2 launch rockbot_ros bringup.launch.py \
-  config:="$PWD/config/field.local.yaml" \
-  image_topic:=/overhead/image_raw scan_topic:=/scan cmd_vel_topic:=/cmd_vel \
-  robot_name:=YOUR_ROBOT output_dir:="$PWD/data/episodes"
-```
+`/rockbot/planner_status` and `/rockbot/navigation_status` say why the planner or navigator is not producing commands.
 
-Inspect `/rockbot/state` for the measured positions and `/rockbot/trajectory` for the planned path. `/rockbot/planner_status` and `/rockbot/navigation_status` explain what the planner and navigator are doing. `/rockbot/candidate_cmd_vel` shows the commands the navigator would send. Compare the reported positions and headings with measurements before relying on them.
+In preview mode the navigator publishes nothing to `/cmd_vel`, so you can drive with keyboard teleop to record demonstrations ([data and training](data-and-training.md)). The navigator doesn't check teleop commands.
 
-When the camera loses sight of the robot, the estimator predicts the robot's pose from wheel odometry and the IMU for up to 0.75 seconds. It predicts the ball's position from its last velocity for up to 0.4 seconds. Prediction also stops if odometry has not arrived in the last 0.3 seconds. Cover the robot tag, then the ball, and check that the candidate command becomes zero after those times. Covering a corner tag should not interrupt tracking. Also stop the camera or scan stream in a controlled check. The input watchdog, which checks that new sensor data is arriving, should stop the navigator's output.
+### 5. Drive
 
-In preview mode, the navigator publishes nothing to the robot's `cmd_vel` topic, including zero commands. This lets you use manual teleoperation while recording data, but the navigator does not check or block those manual commands. Project planning uses the `field` coordinate frame. It does not connect that frame to ROS's `odom` or `map` frames or to the Nav2 navigation stack.
+1. Stop teleop, Nav2 and anything else publishing `/cmd_vel`.
+2. Stop the preview launch with Ctrl-C and restart it with motion enabled:
 
-## Try movement and ball contact
+   ```bash
+   ros2 launch rockbot_ros bringup.launch.py \
+     config:="$PWD/config/field.local.yaml" enable_motion:=true \
+     robot_name:=ROBOT_NAME output_dir:="$PWD/data/episodes"
+   ```
 
-Start in open space using the default limits of 0.22 m/s forward or reverse speed and 2.84 rad/s turn rate. Stop teleop, Nav2 and any other program sending `cmd_vel` commands so only this navigator controls the robot. Then restart the project with movement enabled:
+3. Keep the emergency stop ready in a terminal:
 
-```bash
-ros2 launch rockbot_ros bringup.launch.py \
-  config:="$PWD/config/field.local.yaml" enable_motion:=true \
-  image_topic:=/overhead/image_raw scan_topic:=/scan cmd_vel_topic:=/cmd_vel
-```
+   ```bash
+   ros2 service call /rockbot/emergency_stop std_srvs/srv/SetBool '{data: true}'    # stop
+   ros2 service call /rockbot/emergency_stop std_srvs/srv/SetBool '{data: false}'   # resume
+   ```
 
-Use the first command below to stop the robot through the navigator. Use the second to clear that stop when you are ready to resume:
-
-```bash
-ros2 service call /rockbot/emergency_stop std_srvs/srv/SetBool '{data: true}'
-ros2 service call /rockbot/emergency_stop std_srvs/srv/SetBool '{data: false}'
-```
-
-On normal shutdown, the navigator attempts to send a zero command. If the process is killed or the network is lost, it cannot send that command.
-
-Check what LiDAR sees when the robot approaches the ball. If the ball or bumper reaches the height of the laser scan, the navigator treats it as an obstacle and may stop before contact. There is no rule yet that allows contact with a recognized ball. Use measurements from the real setup to decide whether such a rule is needed and how narrowly it should apply. Camera coverage, color thresholds, controller tuning, bumper handling and scoring performance still need lab trials.
-
-For more detail, see the upstream documentation on [ROS Python environments](https://github.com/ros2/ros2_documentation/blob/humble/source/How-To-Guides/Using-Python-Packages.rst), [sensor message delivery settings](https://github.com/ros2/ros2_documentation/blob/humble/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst), and [special values in LiDAR readings](https://www.ros.org/reps/rep-0117.html).
+Ctrl-C sends a zero command before exiting. If the process is killed or the network drops, it can't, so stay within reach of the robot.
 
 To drive with a learned planner, see [data and training](data-and-training.md#try-a-checkpoint-on-the-robot).
+
+## Known limits
+
+- **LiDAR and the ball.** If the ball or bumper reaches the laser's height, the navigator treats it as an obstacle and may stop before contact. There is no exception for the ball yet. Check what `/scan` sees as the robot approaches the ball.
+- **Assumptions.** The tracker assumes a flat field, a horizontal robot tag and correctly measured tag heights.
+- **Frames.** Planning uses the `field` frame only. It isn't connected to ROS's `odom` or `map` frames or to Nav2.
+
+Upstream references: [ROS Python environments](https://github.com/ros2/ros2_documentation/blob/humble/source/How-To-Guides/Using-Python-Packages.rst), [sensor message delivery settings](https://github.com/ros2/ros2_documentation/blob/humble/source/Concepts/Intermediate/About-Quality-of-Service-Settings.rst), [special values in LiDAR readings](https://www.ros.org/reps/rep-0117.html).
