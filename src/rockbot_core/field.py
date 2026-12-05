@@ -17,9 +17,7 @@ WHEEL_RADIUS = 0.033
 WHEEL_SEPARATION = 0.160
 MAX_LINEAR = 0.22
 MAX_ANGULAR = 2.84
-ROBOT_RADIUS = (
-    0.105  # Planning circle around the wheel axle. A ball touching the robot is ROBOT_RADIUS + BALL_RADIUS ahead.
-)
+ROBOT_RADIUS = 0.105  # Planning circle around the wheel axle. A ball touching the robot is ROBOT_RADIUS + BALL_RADIUS ahead.
 SAFETY_RADIUS = 0.13  # Circle around the axle containing the whole robot and its ball guide.
 LIDAR_X = -0.032  # LiDAR center along the robot's x axis from the wheel axle (negative: behind it).
 WALL_MARGIN = 0.01

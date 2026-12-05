@@ -1,8 +1,10 @@
 import math
+from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from rockbot_core.config import load_config
 from rockbot_core.geometry import correct_height, field_homography, marker_pose, project_points
@@ -72,7 +74,10 @@ def synthetic_frame():
     cfg["camera"].update(
         matrix=[[600.0, 0.0, 400.0], [0.0, 600.0, 400.0], [0.0, 0.0, 1.0]], image_size=[800, 800]
     )
-    cfg["field"]["corner_xy"] = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    cfg["field"].update(corner_ids=[0, 1, 2, 3], corner_xy=[[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    cfg["tags"].update(
+        dictionary="DICT_4X4_50", robot_id=10, defender_id=None, mounting_yaw=0.0, offset_xy=[0, 0]
+    )
     image = np.full((800, 800, 3), 255, np.uint8)
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     for marker_id, (u, v) in {
@@ -122,3 +127,20 @@ def test_independent_camera_detections_and_bounded_occlusion():
     assert predicted.robot_observed_stamp == 10
     assert predicted.ball_observed_stamp == 10.1
     assert not tracker.predict(10.8).valid
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"defender_id": 41},  # same as a corner tag
+        {"defender_id": 4},  # same as the robot tag
+        {"robot_id": 50},  # outside DICT_5X5_50
+    ],
+)
+def test_tag_ids_must_differ_and_exist_in_the_dictionary(tmp_path, tags):
+    cfg = yaml.safe_load(Path("config/field.yaml").read_text())
+    cfg["tags"].update(tags)
+    path = tmp_path / "field.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    with pytest.raises(ValueError):
+        load_config(path)

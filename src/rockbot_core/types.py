@@ -40,7 +40,10 @@ class State:
     reason: str = ""
     frame: str = "field"
     robot_observed_pose: Pose2D | None = None
-    robot_velocity: tuple[float, float] = (0.0, 0.0)  # Forward speed (m/s) and turning rate (rad/s).
+    robot_velocity: tuple[float, float] = (
+        0.0,
+        0.0,
+    )  # Forward speed (m/s) and turning rate (rad/s).
     defender: tuple[float, float] | None = None
     robot_observed_stamp: float | None = None
     ball_observed_stamp: float | None = None
@@ -95,7 +98,9 @@ class Trajectory:
 @dataclass(frozen=True)
 class Scan:
     stamp: float
-    points: tuple[tuple[float, float], ...]  # Obstacle points relative to the robot, where it was when the scan was taken.
+    points: tuple[
+        tuple[float, float], ...
+    ]  # Obstacle points relative to the robot, where it was when the scan was taken.
     valid: bool = True
 
 

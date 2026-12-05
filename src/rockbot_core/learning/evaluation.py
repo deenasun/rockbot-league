@@ -39,7 +39,12 @@ SIDE_COLORS = {"left": "#257de0", "right": "#f47230", "through": "#666666"}
 
 def world_available():
     """Return True if the simulation and the episode runner can be imported."""
-    for name in ("rockbot_core.runner", "rockbot_core.sim", "rockbot_core.sim.world", "rockbot_core.sim.scenes"):
+    for name in (
+        "rockbot_core.runner",
+        "rockbot_core.sim",
+        "rockbot_core.sim.world",
+        "rockbot_core.sim.scenes",
+    ):
         if importlib.util.find_spec(name) is None:
             return False
     return True

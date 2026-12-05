@@ -86,20 +86,22 @@ The field is 2.0 m by 1.5 m, measured between the inside faces of the walls. The
 
 The tracker needs these markers, all in view of the camera:
 
-| Marker | Default ID | Where it goes |
-| --- | --- | --- |
-| Corner tags | 0, 1, 2, 3 | Flat on the floor, one near each corner, inside the walls |
-| Robot tag | 10 | Flat on the Burger's top plate, facing up, printed top edge toward the robot's front |
-| Defender tag (only with a defender) | 11 | On top of the defender, mounted the same way and at the same height as the robot tag |
-| Goal patches | none | Two pieces of solid matte color on the floor, one centered under each goal post |
+| Marker | Where it goes |
+| --- | --- |
+| 4 corner tags | Flat on the floor, one near each corner, inside the walls. You print these. |
+| Robot tag | Already on each lab Burger: the wooden plate labeled "AR #N" to the right of the LiDAR. Its ID is N. |
+| Defender tag (only with a defender) | The other robot's own "AR #N" plate. |
+| Goal patches | Two pieces of solid matte color on the floor, one centered under each goal post. |
 
-With the default IDs, tag 0 is far-end right, tag 1 is goal-end right, tag 2 is goal-end left and tag 3 is far-end left. You can use any IDs; see step 5.
+The lab robots' plates are ArUco tags from the **5x5** set (OpenCV's `DICT_5X5_50`, IDs 0 to 49). The tracker reads only one set, so the corner tags must come from the same set. Give them IDs that no lab robot uses, for example 40 to 43. Otherwise a robot whose plate shares an ID with a corner tag would be read as a corner.
 
-**Printing tags.** Tag images are in `src/rockbot_core/sim/assets/textures/` (`aruco_<id>.png`), or use any ArUco generator with the 4x4 dictionary (50 markers). Print the black square at 10 cm for corner tags and 8 cm for robot tags, at 100% scale with "fit to page" off, and check it with a ruler. In the PNGs the black square is 6/8 of the image width, so print the whole image at about 13.3 cm or 10.7 cm. Keep the white border, which detection needs, and use matte paper to avoid glare.
+**Printing corner tags.** Use any ArUco generator, such as chev.me/arucogen: choose the 5x5 dictionary (50 markers), enter the ID, and set the marker size to 100 mm. Print at 100% scale with "fit to page" off, check the black square with a ruler, keep a white border around it, and use matte paper to avoid glare. The exact size doesn't matter, since the tracker uses only each tag's center, but 10 cm reads reliably from 2.25 m.
 
 **Goal patches.** Use a matte color that appears nowhere else in view and is far from the ball's orange. Blue is the default. Green also works. Avoid red: its hue wraps around, and one color range can't cover it.
 
 **Measure each corner tag's center.**
+
+![Top view of the field with the four corner tags, and an enlarged corner showing the distances a and b from the tag's center to the two nearest walls](images/corner-tags.svg)
 
 1. Lightly draw the two diagonals of the black square. Its center is where they cross. Use the black square's corners, not the paper's.
 2. Measure from that center to the inside faces of the two nearest walls, square to each wall.
@@ -115,7 +117,13 @@ With the default IDs, tag 0 is far-end right, tag 1 is goal-end right, tag 2 is 
    For example, a goal-end, right-corner tag 9 cm from the goal wall and 7 cm from the right wall is at x = 1.0 − 0.09 = 0.91, y = −0.75 + 0.07 = −0.68.
 4. Check: measure both diagonals between opposite tag centers with the tape. Each should match √((x₂ − x₁)² + (y₂ − y₁)²) from your coordinates to within about 1 cm. For the defaults `[-0.92, -0.67]` and `[0.92, 0.67]`, that is 2.28 m. If not, remeasure.
 
-**Measure the robot tag.** Measure the height from the floor to the tag's surface (about 0.21 m on the Burger). If the tag isn't centered over the wheel axle, measure how far it sits forward of and to the left of the axle's center.
+**Measure the robot tag.** The lab's plate sits off-center, so the tracker needs to know where it is relative to the robot. The robot's reference point is the middle of the wheel axle: halfway between the two wheels, on the line through their centers.
+
+1. **Height:** from the floor to the plate's top surface.
+2. **Offset:** from the axle's middle to the center of the plate's black square, as `[forward, left]` in meters. A plate to the right of center has a negative left value; one behind the axle has a negative forward value.
+3. **Rotation:** the tracker treats the black square's top edge, as the pattern is defined, as pointing forward. Set `mounting_yaw` to the angle from that edge's direction to the robot's front, counterclockwise positive, in radians. On robot AR #4, the tag's top edge points to the robot's left, so `mounting_yaw` is −1.5708 (−90°). Rather than working it out, you can check it in [every session, step 4](#4-preview-without-motion): drive the robot forward and confirm the reported heading points the way it moves.
+
+The example config `config/field.yaml` is set up for AR #4: ID 4, `mounting_yaw` −1.5708, and an offset of `[-0.02, -0.12]` (12 cm right of center, near the axle line) estimated from a photo. Measure the offset and height to confirm them, and change all three for a different robot. The plate sticks out about 8 cm past the right side of the robot. The navigator's collision checks use the robot's body outline, which doesn't include the plate. The plate is above the 10 cm walls, but it could hit a goal post or the defender.
 
 ### 5. Field config
 
@@ -123,10 +131,10 @@ Edit `config/field.local.yaml` (Git ignores it):
 
 | Key | What to set |
 | --- | --- |
-| `field.corner_ids` | The four corner tag IDs, in order around the field's edge. |
+| `field.corner_ids` | The four corner tag IDs, in order around the field's edge: far-end right, goal-end right, goal-end left, far-end left (corners 1 to 4 in the diagram). |
 | `field.corner_xy` | Each corner tag's measured center, in the same order as `corner_ids`. |
-| `tags.dictionary` | The ArUco set, `DICT_4X4_50` by default. IDs must exist in it (0 to 49 for this set); other IDs are never detected. |
-| `tags.robot_id`, `tags.defender_id` | Must differ from each other and from the corner IDs. |
+| `tags.dictionary` | The ArUco set: `DICT_5X5_50`, matching the lab robots' plates. Loading the config fails if an ID isn't in the set (0 to 49). |
+| `tags.robot_id`, `tags.defender_id` | The N from each robot's "AR #N" plate; leave `defender_id` as `null` without a defender. Loading fails if any two of the six IDs are the same. |
 | `tags.robot_height` | The robot tag's measured height. |
 | `tags.offset_xy` | The tag's offset from the axle center, `[forward, left]`, in meters. |
 | `tags.mounting_yaw` | 0 if the tag's top edge faces forward; otherwise its rotation in radians. |

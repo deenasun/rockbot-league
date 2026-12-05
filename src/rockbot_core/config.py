@@ -15,8 +15,19 @@ def load_config(path):
         field = cfg["field"]
         limits_from_config(cfg)
         ids, points = field["corner_ids"], field["corner_xy"]
-        if len(ids) != 4 or len(set(ids)) != 4 or cfg["tags"]["robot_id"] in ids:
-            raise ValueError("four distinct corner IDs and a separate robot ID required")
+        tags = cfg["tags"]
+        robots = [tags["robot_id"]] + (
+            [tags["defender_id"]] if tags.get("defender_id") is not None else []
+        )
+        if len(ids) != 4 or len(set(ids + robots)) != 4 + len(robots):
+            raise ValueError("four corner IDs, the robot ID and the defender ID must all differ")
+        import cv2
+
+        size = len(
+            cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, tags["dictionary"])).bytesList
+        )
+        if any(not 0 <= i < size for i in ids + robots):
+            raise ValueError(f"tag IDs must be between 0 and {size - 1} for {tags['dictionary']}")
         from .geometry import field_homography
 
         field_homography(points, points)
