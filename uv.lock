@@ -148,7 +148,7 @@ dependencies = [
     { name = "distlib", marker = "python_full_version >= '3.11'" },
     { name = "empy", marker = "python_full_version >= '3.11'" },
     { name = "packaging", marker = "python_full_version >= '3.11'" },
-    { name = "pytest", marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pytest-cov", marker = "python_full_version >= '3.11'" },
     { name = "pytest-repeat", marker = "python_full_version >= '3.11'" },
     { name = "pytest-rerunfailures", marker = "python_full_version >= '3.11'" },
@@ -2275,14 +2275,46 @@ wheels = [
 
 [[package]]
 name = "pytest"
+version = "8.4.2"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "(python_full_version >= '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux')",
+    "python_full_version == '3.11.*' and sys_platform == 'darwin'",
+    "python_full_version == '3.11.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "(python_full_version == '3.11.*' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version == '3.11.*' and sys_platform != 'darwin' and sys_platform != 'linux')",
+]
+dependencies = [
+    { name = "colorama", marker = "(python_full_version >= '3.11' and sys_platform == 'win32' and extra == 'extra-14-rockbot-league-lab') or (python_full_version < '3.11' and extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline') or (sys_platform != 'win32' and extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "iniconfig", marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "packaging", marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pluggy", marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pygments", marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a3/5c/00a0e072241553e1a7496d638deababa67c5058571567b92a7eaa258397c/pytest-8.4.2.tar.gz", hash = "sha256:86c0d0b93306b961d58d62a4db4879f27fe25513d4b969df351abdddb3c30e01", size = 1519618, upload-time = "2025-09-04T14:34:22.711Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a8/a4/20da314d277121d6534b3a980b29035dcd51e6744bd79075a6ce8fa4eb8d/pytest-8.4.2-py3-none-any.whl", hash = "sha256:872f880de3fc3a5bdc88a11b39c9710c3497a547cfa9320bc3c5e62fbf272e79", size = 365750, upload-time = "2025-09-04T14:34:20.226Z" },
+]
+
+[[package]]
+name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "(python_full_version >= '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux')",
+    "python_full_version == '3.11.*' and sys_platform == 'darwin'",
+    "python_full_version == '3.11.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "(python_full_version == '3.11.*' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version == '3.11.*' and sys_platform != 'darwin' and sys_platform != 'linux')",
+]
 dependencies = [
-    { name = "colorama", marker = "(python_full_version >= '3.11' and sys_platform == 'win32') or (python_full_version < '3.11' and extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline') or (sys_platform != 'win32' and extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
-    { name = "iniconfig", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
-    { name = "packaging", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
-    { name = "pluggy", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
-    { name = "pygments", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "colorama", marker = "(python_full_version >= '3.11' and sys_platform == 'win32' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "iniconfig", marker = "(python_full_version >= '3.11' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "packaging", marker = "(python_full_version >= '3.11' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pluggy", marker = "(python_full_version >= '3.11' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pygments", marker = "(python_full_version >= '3.11' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
 wheels = [
@@ -2296,7 +2328,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "coverage", marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
     { name = "pluggy", marker = "python_full_version >= '3.11'" },
-    { name = "pytest", marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b1/51/a849f96e117386044471c8ec2bd6cfebacda285da9525c9106aeb28da671/pytest_cov-7.1.0.tar.gz", hash = "sha256:30674f2b5f6351aa09702a9c8c364f6a01c27aae0c1366ae8016160d1efc56b2", size = 55592, upload-time = "2026-03-21T20:11:16.284Z" }
 wheels = [
@@ -2308,7 +2340,7 @@ name = "pytest-repeat"
 version = "0.9.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pytest", marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/80/d4/69e9dbb9b8266df0b157c72be32083403c412990af15c7c15f7a3fd1b142/pytest_repeat-0.9.4.tar.gz", hash = "sha256:d92ac14dfaa6ffcfe6917e5d16f0c9bc82380c135b03c2a5f412d2637f224485", size = 6488, upload-time = "2025-04-07T14:59:53.077Z" }
 wheels = [
@@ -2321,7 +2353,7 @@ version = "16.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging", marker = "python_full_version >= '3.11'" },
-    { name = "pytest", marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d1/b0/6b5337f9d59b26b0069ea3d5e863c31dc04b69e51bbfb1cf2ea6328fba87/pytest_rerunfailures-16.7.tar.gz", hash = "sha256:6956ddfb65ca1d07e7e3d99e2c5359d82300f4cb062e6049563bd2c106f72d5c", size = 59666, upload-time = "2026-09-17T07:08:48.871Z" }
 wheels = [
@@ -2462,7 +2494,8 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "build", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
-    { name = "pytest", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
+    { name = "pytest", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra != 'extra-14-rockbot-league-lab') or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
     { name = "ruff", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
     { name = "wheel", marker = "python_full_version >= '3.11' or (extra == 'extra-14-rockbot-league-lab' and extra == 'extra-14-rockbot-league-offline')" },
 ]
@@ -2472,6 +2505,7 @@ lab = [
     { name = "empy", marker = "python_full_version >= '3.11'" },
     { name = "lark", marker = "python_full_version >= '3.11'" },
     { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "setuptools", version = "79.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 learning = [
@@ -2508,6 +2542,7 @@ requires-dist = [
     { name = "opencv-contrib-python-headless", specifier = ">=4.8,<4.12" },
     { name = "pillow", marker = "extra == 'offline'", specifier = ">=11,<13" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8,<10" },
+    { name = "pytest", marker = "extra == 'lab'", specifier = ">=8,<9" },
     { name = "pyyaml", specifier = ">=6,<7" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.9,<1" },
     { name = "setuptools", marker = "extra == 'lab'", specifier = ">=68,<80" },
