@@ -20,7 +20,15 @@ source scripts/lab_env.sh
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q
 ```
 
-The last line is an optional check that the built messages convert correctly and that the navigator sends nothing while motion is disabled. Rerun `scripts/build_ros.sh` after pulling changes to `ros2_ws/` or `GameState.msg`.
+The last command is an optional test. It checks that our ROS messages work after the build and that the robot doesn't move while motion is turned off.
+
+When you pull new code, rebuild only what changed:
+
+- Changes under `ros2_ws/` (the ROS nodes or `GameState.msg`): run `bash scripts/build_ros.sh` (makes sure to include our custom package `rockbot_core` when building ROS nodes).
+- Changes to `pyproject.toml` (new dependencies or commands): run `bash scripts/bootstrap.sh lab`.
+- Changes only inside `src/rockbot_core/`: nothing to rerun. The `.venv` uses that folder directly.
+
+**Always build with `scripts/build_ros.sh`, not `colcon build`.** Our ROS nodes import code from `rockbot_core`, which is installed as a package in the project's `.venv`. But a plain `colcon build` sets the nodes up to run with the workstation's own Python, which doesn't look in the `.venv`, so every node fails! The script runs colcon with the `.venv`'s Python instead so the nodes can find `rockbot_core`.
 
 **Gotcha:** start every pytest command on the workstation with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The venv can see ROS's system-wide Python packages, and pytest tries to load ROS's plugins (such as launch_testing), which fail with the newer pytest. Our tests don't need them.
 
@@ -93,7 +101,7 @@ The tracker needs these markers, all in view of the camera:
 | Defender tag (only with a defender) | The other robot's own "AR #N" plate. |
 | Goal patches | Two pieces of solid matte color on the floor, one centered under each goal post. |
 
-The lab robots' plates are ArUco tags from the **5x5** set (OpenCV's `DICT_5X5_50`, IDs 0 to 49). The tracker reads only one set, so the corner tags must come from the same set. Give them IDs that no lab robot uses, for example 40 to 43. Otherwise a robot whose plate shares an ID with a corner tag would be read as a corner.
+The lab robots' plates are ArUco tags from the **5x5** set (OpenCV's `DICT_5X5_50`, IDs 0 to 49). The tracker reads only one set, so the corner tags must come from the same set. The example config uses IDs 0 to 3. A robot whose plate shares an ID with a corner tag (AR #0 to #3) would be read as a corner, so keep such robots out of view or choose other corner IDs.
 
 **Printing corner tags.** Use any ArUco generator, such as chev.me/arucogen: choose the 5x5 dictionary (50 markers), enter the ID, and set the marker size to 100 mm. Print at 100% scale with "fit to page" off, check the black square with a ruler, keep a white border around it, and use matte paper to avoid glare. The exact size doesn't matter, since the tracker uses only each tag's center, but 10 cm reads reliably from 2.25 m.
 
@@ -131,7 +139,7 @@ Edit `config/field.local.yaml` (Git ignores it):
 
 | Key | What to set |
 | --- | --- |
-| `field.corner_ids` | The four corner tag IDs, in order around the field's edge: far-end right, goal-end right, goal-end left, far-end left (corners 1 to 4 in the diagram). |
+| `field.corner_ids` | The four corner tag IDs, in order around the field's edge: far-end right, goal-end right, goal-end left, far-end left (tags 0 to 3 in the diagram). |
 | `field.corner_xy` | Each corner tag's measured center, in the same order as `corner_ids`. |
 | `tags.dictionary` | The ArUco set: `DICT_5X5_50`, matching the lab robots' plates. Loading the config fails if an ID isn't in the set (0 to 49). |
 | `tags.robot_id`, `tags.defender_id` | The N from each robot's "AR #N" plate; leave `defender_id` as `null` without a defender. Loading fails if any two of the six IDs are the same. |

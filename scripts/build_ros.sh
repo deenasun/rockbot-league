@@ -3,8 +3,7 @@ set -eo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$project_root/scripts/lab_env.sh"
 python="$project_root/.venv/bin/python"
-# Run colcon with the venv's Python so the built nodes can import rockbot_core. The venv sees system packages, so
-# when the lab image already has colcon, pip skips it and there is no .venv/bin/colcon. Importing it works either way.
+# Run colcon with the venv's Python so the built nodes can import rockbot_core.
 if [[ ! -x "$python" ]] || ! "$python" -c 'import colcon_core' 2>/dev/null; then
   echo 'Run bash scripts/bootstrap.sh lab first.' >&2
   exit 1

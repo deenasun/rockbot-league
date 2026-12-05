@@ -48,10 +48,10 @@
   <text x="300" y="306">(0, 0)</text>
 
   <!-- corner tags -->
-  <use href="#tag" x="84" y="486"/><text x="112" y="478">corner 1</text><text x="112" y="496" fill="#555">(−0.92, −0.67)</text>
-  <use href="#tag" x="636" y="486"/><text x="608" y="478" text-anchor="end">corner 2</text><text x="608" y="496" text-anchor="end" fill="#555">(0.92, −0.67)</text>
-  <use href="#tag" x="636" y="84"/><text x="608" y="82" text-anchor="end">corner 3</text><text x="608" y="100" text-anchor="end" fill="#555">(0.92, 0.67)</text>
-  <use href="#tag" x="84" y="84"/><text x="112" y="82">corner 4</text><text x="112" y="100" fill="#555">(−0.92, 0.67)</text>
+  <use href="#tag" x="84" y="486"/><text x="112" y="478">tag 0</text><text x="112" y="496" fill="#555">(−0.92, −0.67)</text>
+  <use href="#tag" x="636" y="486"/><text x="608" y="478" text-anchor="end">tag 1</text><text x="608" y="496" text-anchor="end" fill="#555">(0.92, −0.67)</text>
+  <use href="#tag" x="636" y="84"/><text x="608" y="82" text-anchor="end">tag 2</text><text x="608" y="100" text-anchor="end" fill="#555">(0.92, 0.67)</text>
+  <use href="#tag" x="84" y="84"/><text x="112" y="82">tag 3</text><text x="112" y="100" fill="#555">(−0.92, 0.67)</text>
 
   <!-- link to inset -->
   <rect x="610" y="460" width="52" height="52" fill="none" stroke="#c0392b" stroke-width="1.5"/>
@@ -83,7 +83,7 @@
   <text x="848" y="320" fill="#c0392b" font-weight="bold">b</text>
 
   <!-- formulas -->
-  <text x="740" y="412" font-weight="bold">For this corner (corner 2):</text>
+  <text x="740" y="412" font-weight="bold">For this corner (tag 1):</text>
   <text x="740" y="434">x = 1.0 − a</text>
   <text x="740" y="456">y = −0.75 + b</text>
   <text x="740" y="482" fill="#555">Example: a = 0.09 m, b = 0.07 m</text>

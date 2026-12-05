@@ -132,7 +132,7 @@ def test_independent_camera_detections_and_bounded_occlusion():
 @pytest.mark.parametrize(
     "tags",
     [
-        {"defender_id": 41},  # same as a corner tag
+        {"defender_id": 1},  # same as a corner tag
         {"defender_id": 4},  # same as the robot tag
         {"robot_id": 50},  # outside DICT_5X5_50
     ],

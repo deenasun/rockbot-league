@@ -5,8 +5,8 @@ field:
   frame: field
   # Marker CENTERS, in cyclic perimeter order, not outer paper corners:
   # far-end right, goal-end right, goal-end left, far-end left.
-  # Use IDs no lab robot carries; see docs/lab-runbook.md.
-  corner_ids: [40, 41, 42, 43]
+  # No robot in view may carry these IDs; see docs/lab-runbook.md.
+  corner_ids: [0, 1, 2, 3]
   corner_xy: [[-0.92, -0.67], [0.92, -0.67], [0.92, 0.67], [-0.92, 0.67]]
 camera:
   matrix: null  # Fill from `rockbot calibrate`; absence produces invalid state.
