@@ -1,4 +1,6 @@
-# Settings for the overhead USB camera viewing the field,connected to the workstation.
+# Settings for the overhead USB camera viewing the field, connected to the workstation.
+# `/**` applies them to the usb_cam node whatever its name or namespace.
+/**:
   ros__parameters:
     video_device: /dev/video0
     framerate: 20.0
