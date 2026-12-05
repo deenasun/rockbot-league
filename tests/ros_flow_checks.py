@@ -9,7 +9,8 @@ sys.path[:0] = [
 ]
 import fake_executor
 import rclpy
-from rockbot_ros.conversions import state_from_msg, state_to_msg
+from rclpy.node import Node
+from rockbot_ros.conversions import plan_from_msg, state_from_msg, state_to_msg
 
 from rockbot_core.types import Pose2D, State
 
@@ -27,12 +28,32 @@ s = State(
 )
 assert state_from_msg(state_to_msg(s)) == s
 
+from rockbot_interfaces.msg import TimedTrajectory
+from rockbot_ros.planner import PlannerNode
+
 rclpy.init()
 graph = fake_executor.graph()
 graph.parameter_overrides = {
     "state_tracker": {"config_path": "config/field.yaml"},
+    "planner": {"config_path": "config/field.yaml"},
     "navigator": {"config_path": "config/field.yaml"},
 }
+planner = PlannerNode()
+received_plans = []
+probe = Node("plan_probe")
+probe.create_subscription(TimedTrajectory, "trajectory", received_plans.append, 1)
+graph.time_ns = 10_200_000_000
+planner.on_state(state_to_msg(s))
+planner.tick()
+graph.deliver()
+assert len(received_plans) == 1
+received_plan = plan_from_msg(received_plans[0])
+assert len(received_plan.poses) == 8
+assert received_plan.stamp == s.stamp
+graph.time_ns = 11_000_000_000
+planner.tick()
+graph.deliver()
+assert len(received_plans) == 1  # A stale state must not publish a new plan.
 from rockbot_ros.state_tracker import StateTrackerNode
 
 node = StateTrackerNode()
@@ -67,5 +88,7 @@ for source, motion in [("teleop", True), ("pilot", False)]:
         raise AssertionError(f"{source} accepted with enable_motion={motion}")
 node.destroy_node()
 nav.destroy_node()
+planner.destroy_node()
+probe.destroy_node()
 rclpy.shutdown()
 print("ROS adapter contract checks passed")

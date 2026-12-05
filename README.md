@@ -68,6 +68,7 @@ No trained checkpoint is included in the repository.
 
 ## Find the code
 
+- [Planning data on the robot and in simulation](docs/planner-api.md) explains the two Python state shapes and their boundaries.
 - `src/rockbot_core/`: algorithms, simulation, training and command-line tools that run without ROS.
 - `ros2_ws/src/rockbot_interfaces/`: ROS message definitions for field state and planned poses with timestamps.
 - `ros2_ws/src/rockbot_ros/`: ROS nodes and the launch file that starts them.

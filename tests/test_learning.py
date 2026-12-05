@@ -57,6 +57,50 @@ def test_flow_backprop_native_checkpoint_and_fallback(tmp_path):
     assert planner.last_inference_seconds > 0
 
 
+def test_robot_flow_falls_back_when_sampler_error_has_no_message(tmp_path, monkeypatch):
+    from rockbot_core.learning.flow import FlowPlanner
+
+    checkpoint(tmp_path / "placeholder.pt")
+    planner = FlowPlanner(tmp_path / "placeholder.pt", Limits(), steps=2)
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError()
+
+    monkeypatch.setattr(planner.sampler, "sample_features", fail)
+    plan = planner.plan(scene())
+
+    assert plan.planner.startswith("geometric")
+    assert planner.fallbacks == 1
+    assert planner.last_rejection == "RuntimeError"
+
+
+def test_robot_flow_uses_state_without_field_state_adapter(tmp_path, monkeypatch):
+    from rockbot_core.learning import flow
+
+    model, payload = checkpoint(tmp_path / "valid.pt", kind="mse")
+    for weight in model.parameters():
+        weight.data.zero_()
+    actions = np.zeros((8, 4), dtype=np.float32)
+    actions[:, 0] = np.arange(1, 9) * 0.025
+    actions[:, 2] = 1.0
+    model.network[-1].bias.data = torch.tensor(actions.flatten())
+    payload["model"] = model.state_dict()
+    torch.save(payload, tmp_path / "valid.pt")
+
+    def unexpected_conversion(_state):
+        raise AssertionError("robot planning entered the offline FieldState path")
+
+    monkeypatch.setattr(flow, "to_field_state", unexpected_conversion, raising=False)
+    planner = flow.FlowPlanner(tmp_path / "valid.pt", Limits(), steps=2)
+    plan = planner.plan(scene())
+
+    assert plan.planner == "flow"
+    assert len(plan.poses) == 8
+    assert plan.poses[0].x == pytest.approx(-0.375)
+    assert plan.poses[-1].x == pytest.approx(-0.2)
+    assert planner.plans == 1 and planner.fallbacks == 0
+
+
 def test_native_features_and_measured_goal_roundtrip():
     from rockbot_core.field import to_field_state
     from rockbot_core.learning.features import (
@@ -77,6 +121,19 @@ def test_native_features_and_measured_goal_roundtrip():
     np.testing.assert_allclose(
         action_to_waypoints(encoded, moved.ball, moved.goal), poses, atol=1e-6
     )
+
+
+def test_robot_state_encodes_rotated_goal_and_missing_defender():
+    from rockbot_core.field import to_field_state
+    from rockbot_core.learning.features import state_to_features
+
+    s = replace(scene(), goal=((0.0, 0.8), (0.0, 1.2)))
+    expected = [0, 0.4, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0]
+    features = state_to_features(s)
+
+    np.testing.assert_allclose(features, expected, atol=1e-6)
+    np.testing.assert_allclose(features, state_to_features(to_field_state(s)), atol=1e-6)
+    assert features.dtype == np.float32
 
 
 def test_checkpoint_rejects_different_feature_meanings(tmp_path):

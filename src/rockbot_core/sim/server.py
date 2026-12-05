@@ -75,10 +75,10 @@ def make_pilot(mode, checkpoint=None):
     path = Path(checkpoint)
     if not path.exists() and (REPOSITORY / path).exists():
         path = REPOSITORY / path
-    from rockbot_core.planners.flow import FlowPlanner
+    from rockbot_core.planners.flow import FlowSampler
 
     try:
-        return Pilot(FlowPlanner(path))
+        return Pilot(FlowSampler(path))
     except Exception as error:
         raise ValueError(f"could not load {checkpoint}: {error}") from error
 

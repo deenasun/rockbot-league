@@ -23,7 +23,7 @@ from rockbot_core.field import (
 )
 from rockbot_core.learning.evaluation import EVAL_SEED, chunk_side, make_world, symmetric_start
 from rockbot_core.learning.features import has_defender
-from rockbot_core.planners.flow import FlowPlanner
+from rockbot_core.planners.flow import FlowSampler
 
 
 def fixed_starts():
@@ -46,7 +46,7 @@ def run_samples(run, starts, count=32, seed=EVAL_SEED):
     checkpoints = sorted((Path(run) / "checkpoints").glob("step_*.pt"))
     if not checkpoints:
         raise FileNotFoundError(f"no checkpoints in {run}")
-    planners = [FlowPlanner(path) for path in checkpoints]
+    planners = [FlowSampler(path) for path in checkpoints]
     entries = []
     for name, scene, start_seed, state in starts:
         robot_in_frame = to_ball_goal_frame(np.asarray(state.robot)[:2], state.ball)

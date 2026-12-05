@@ -1,6 +1,6 @@
-"""The learned planner. It wraps a trained flow-matching or MSE model so it can be used like any other Planner.
+"""Sample field-coordinate waypoints from a trained flow-matching or MSE model.
 
-FlowPlanner("runs/flow-v1") loads the newest checkpoint in that run. Pass a .pt path to load a specific checkpoint. Each checkpoint holds the model weights, the training config, the input normalizer, the names of the features the model was trained on, and whether the model predicts waypoints relative to the robot.
+FlowSampler("runs/flow-v1") loads the newest checkpoint in that run. Pass a .pt path to load a specific checkpoint. Each checkpoint holds the model weights, the training config, the input normalizer, the names of the features the model was trained on, and whether the model predicts waypoints relative to the robot.
 
 The flow model starts each plan from random noise. That noise comes from a generator seeded by reset(seed), so the same seed and the same states always give the same plans.
 """
@@ -58,7 +58,7 @@ def load_policy(path, device="cpu"):
     return policy, normalizer, checkpoint
 
 
-class FlowPlanner(Planner):
+class FlowSampler(Planner):
     def __init__(self, checkpoint_path, num_steps=10, device="cpu", seed=None):
         self.checkpoint_path = find_checkpoint(checkpoint_path)
         self.device = torch.device(device)
@@ -80,8 +80,12 @@ class FlowPlanner(Planner):
         return self.plan_samples(state, 1)[0]
 
     def plan_samples(self, state: FieldState, count: int) -> np.ndarray:
-        start = time.perf_counter()
         features = state_to_features(state)
+        return self.sample_features(features, state.ball, state.goal, count)
+
+    def sample_features(self, features: np.ndarray, ball, goal, count=1) -> np.ndarray:
+        """Sample field-coordinate waypoints from already encoded model features."""
+        start = time.perf_counter()
         states = (
             torch.as_tensor(self.normalizer.normalize_state(features))
             .repeat(count, 1)
@@ -96,6 +100,6 @@ class FlowPlanner(Planner):
             actions = offsets_to_action(actions, features)
         if not np.isfinite(actions).all():
             raise ValueError("nonfinite learned waypoints")
-        waypoints = action_to_waypoints(actions, np.asarray(state.ball)[:2], state.goal)
+        waypoints = action_to_waypoints(actions, np.asarray(ball)[:2], goal)
         self.plan_seconds.append(time.perf_counter() - start)
         return waypoints

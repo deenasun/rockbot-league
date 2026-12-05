@@ -23,10 +23,11 @@ from rockbot_core.learning.features import (
     waypoints_to_action,
 )
 from rockbot_core.learning.model import FlowMatchingPolicy, MSEPolicy, build_policy
+from rockbot_core.learning.placeholder import create as create_placeholder
 from rockbot_core.learning.progression import tile_label, write_run_progressions
 from rockbot_core.learning.samples import run_samples
 from rockbot_core.learning.train import TrainConfig, run_training
-from rockbot_core.planners.flow import FlowPlanner
+from rockbot_core.planners.flow import FlowSampler
 
 
 def random_state(rng, defender=True):
@@ -40,6 +41,18 @@ def random_state(rng, defender=True):
         ball_velocity=rng.uniform(-0.3, 0.3, 2),
         defender=np.array([0.7, rng.uniform(-0.5, 0.5), np.pi]) if defender else None,
     )
+
+
+def test_offline_sampler_accepts_encoded_features(tmp_path):
+    checkpoint = create_placeholder(tmp_path / "placeholder.pt")
+    sampler = FlowSampler(checkpoint, num_steps=2, seed=3)
+    state = symmetric_start()
+    expected = sampler.plan(state)
+
+    sampler.reset(seed=3)
+    actual = sampler.sample_features(state_to_features(state), state.ball, state.goal)[0]
+    assert actual.shape == (8, 3)
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
 
 
 def test_features_of_a_known_state():
@@ -259,7 +272,7 @@ def test_short_training_run_learns_and_loads_in_the_planner(synthetic_dataset, p
     ]
     assert (run.path / "index.html").exists()
 
-    planner = FlowPlanner(run.path, num_steps=10, seed=3)
+    planner = FlowSampler(run.path, num_steps=10, seed=3)
     assert planner.name == policy_type
     state = symmetric_start()
     plan = planner.plan(state)

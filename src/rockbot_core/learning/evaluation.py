@@ -31,7 +31,7 @@ from rockbot_core.field import (
 )
 from rockbot_core.learning.data import load_dataset, split_by_episode
 from rockbot_core.learning.features import has_defender, offsets_to_action
-from rockbot_core.planners.flow import FlowPlanner, find_checkpoint, load_policy
+from rockbot_core.planners.flow import FlowSampler, find_checkpoint, load_policy
 
 EVAL_SEED = 1000
 SIDE_COLORS = {"left": "#257de0", "right": "#f47230", "through": "#666666"}
@@ -249,7 +249,7 @@ def evaluate_checkpoint(run, world, checkpoint_path, step, config):
 
     Without the simulation, only the figure is made.
     """
-    planner = FlowPlanner(checkpoint_path, num_steps=config.flow_num_steps)
+    planner = FlowSampler(checkpoint_path, num_steps=config.flow_num_steps)
 
     state = samples_start(world, config.samples_scene, config.samples_seed)
     planner.reset(seed=config.samples_seed)
@@ -329,7 +329,7 @@ def final_comparison(world, entries, scenes, episodes, first_seed=EVAL_SEED):
     """Measure how often each (label, checkpoint, num_steps) entry scores when driving in the simulation, on the same scenes and seeds."""
     summary = {}
     for label, checkpoint, num_steps in entries:
-        planner = FlowPlanner(checkpoint, num_steps=num_steps)
+        planner = FlowSampler(checkpoint, num_steps=num_steps)
         for key, value in evaluate_success(world, planner, scenes, episodes, first_seed).items():
             summary[key.replace("eval/", f"final/{label}/", 1)] = value
     return summary
@@ -406,7 +406,7 @@ def main():
     world = make_world()
     state = samples_start(world, config.samples_scene, config.samples_seed)
     for label, checkpoint, num_steps in entries:
-        planner = FlowPlanner(checkpoint, num_steps=num_steps, seed=config.samples_seed)
+        planner = FlowSampler(checkpoint, num_steps=num_steps, seed=config.samples_seed)
         image, _ = draw_samples(state, planner.plan_samples(state, config.num_samples), label)
         run.log_image(f"samples/{label}", image, step=0)
     if world is not None:

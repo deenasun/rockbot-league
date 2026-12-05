@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from rockbot_core.control import Navigator, sample_trajectory, validate_trajectory
+from rockbot_core.control import Navigator, checked_plan, sample_trajectory, validate_trajectory
 from rockbot_core.planning import GeometricPlanner
 from rockbot_core.types import Limits, Pose2D, Scan, State, Trajectory
 
@@ -28,6 +28,15 @@ def test_baseline_outputs_drivable_eight_pose_horizon():
     assert plan.dt == 0.25
     assert validate_trajectory(plan, s, 10.0, Limits()) == ""
     assert plan.poses[-1].x > s.robot.x
+
+
+def test_empty_planner_error_uses_geometric_fallback():
+    def fail():
+        raise RuntimeError()
+
+    plan, rejection = checked_plan(fail, state(), Limits(), GeometricPlanner(Limits()), "flow")
+    assert rejection == "RuntimeError"
+    assert plan.planner.startswith("geometric")
 
 
 def test_wrong_side_approach_does_not_drive_through_ball():

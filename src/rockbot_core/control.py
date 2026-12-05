@@ -58,7 +58,7 @@ def checked_plan(propose, state, limits, fallback, name):
         )
         rejection = validate_trajectory(plan, state, state.stamp, limits)
     except (ValueError, RuntimeError) as exc:
-        rejection = str(exc)
+        rejection = str(exc) or type(exc).__name__
     if rejection:
         return fallback.plan(state), rejection
     return plan, ""

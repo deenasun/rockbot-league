@@ -14,6 +14,7 @@ from rockbot_core.field import (
     goal_heading,
     to_ball_goal_frame,
 )
+from rockbot_core.types import Pose2D, State
 
 STATE_NAMES = [
     "robot_x",
@@ -44,9 +45,12 @@ def has_defender(defender):
     return defender is not None and not np.isnan(defender).any()
 
 
-def state_to_features(state: FieldState) -> np.ndarray:
+def state_to_features(state: State | FieldState) -> np.ndarray:
     ball = np.asarray(state.ball, dtype=np.float64)[:2]
-    robot = to_ball_goal_frame(state.robot, ball, state.goal)
+    robot_pose = state.robot
+    if isinstance(robot_pose, Pose2D):
+        robot_pose = [robot_pose.x, robot_pose.y, robot_pose.theta]
+    robot = to_ball_goal_frame(robot_pose, ball, state.goal)
 
     heading = goal_heading(ball, state.goal)
     cos, sin = np.cos(heading), np.sin(heading)

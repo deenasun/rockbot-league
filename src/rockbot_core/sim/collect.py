@@ -52,9 +52,9 @@ def make_planner(name):
         from rockbot_core.planners.scripted import ScriptedPlanner
 
         return ScriptedPlanner()
-    from rockbot_core.planners.flow import FlowPlanner
+    from rockbot_core.planners.flow import FlowSampler
 
-    return FlowPlanner(name)
+    return FlowSampler(name)
 
 
 def record_episode(job):
