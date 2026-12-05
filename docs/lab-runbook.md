@@ -15,10 +15,14 @@ echo "$ROS_DOMAIN_ID"    # Must be the workstation's assigned ID
 bash scripts/bootstrap.sh lab
 bash scripts/build_ros.sh
 source scripts/lab_env.sh
-.venv/bin/python -m pytest tests/test_ros_integration.py -q
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q
 ```
 
-The setup script creates a `.venv` virtual environment using the workstation's `/usr/bin/python3`. The `--system-site-packages` option lets it use the ROS libraries already installed on that machine. The build script then uses the copy of `colcon`, the ROS build tool, installed in this venv.
+The setup script creates a `.venv` virtual environment using the workstation's `/usr/bin/python3`. The `--system-site-packages` option lets it use the ROS libraries already installed on that machine. The build script then runs `colcon`, the ROS build tool, with the venv's Python, so the built nodes can import `rockbot_core`.
+
+The last command is an optional check that takes a few seconds. It confirms that the built ROS messages convert correctly and that the navigator sends no motion commands while motion is disabled. 
+
+**Gotcha:** on the workstation, start every pytest command with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` (for example `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q`). The workstation virtual environment can see the Python packages ROS installs system-wide. Pytest loads any plugins it finds installed system-wide before it runs tests. ROS plugins such as launch_testing were written for an older version of pytest, so the plugins fail to load and the run stops; however, our tests don't need ROS's plugins -- the variable tells pytest to skip that scan.
 
 The project expects the lab installation to provide ROS, `cv_bridge` for converting images, `tf2_ros` for coordinate transforms, the ROS message generators and the `usb_cam` camera driver.
 
