@@ -24,7 +24,16 @@ The last command is an optional check that takes a few seconds. It confirms that
 
 **Gotcha:** on the workstation, start every pytest command with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` (for example `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/test_ros_integration.py -q`). The workstation virtual environment can see the Python packages ROS installs system-wide. Pytest loads any plugins it finds installed system-wide before it runs tests. ROS plugins such as launch_testing were written for an older version of pytest, so the plugins fail to load and the run stops; however, our tests don't need ROS's plugins -- the variable tells pytest to skip that scan.
 
-The project expects the lab installation to provide ROS, `cv_bridge` for converting images, `tf2_ros` for coordinate transforms, the ROS message generators and the `usb_cam` camera driver.
+The project expects the lab installation to provide ROS, `cv_bridge` for converting images, `tf2_ros` for coordinate transforms and the ROS message generators.
+
+If the lab workstation does not include `usb_cam` (the ROS executable for the overhead camera), install `usb_cam` inside the Distrobox, along with `v4l-utils`, which provides the `v4l2-ctl` tool used below to inspect the camera:
+
+```bash
+sudo apt update && sudo apt install ros-humble-usb-cam v4l-utils
+ros2 pkg executables usb_cam    # Expect: usb_cam usb_cam_node_exe
+```
+
+If `ros2 pkg executables usb_cam` says the package is not found, the driver is not installed. Plugging in a camera does not change this. If the lab rebuilds the Distrobox, install it again.
 
 In each new workstation terminal, enter this repository and run `source scripts/lab_env.sh`. This loads the project environment and sets both `TURTLEBOT_MODEL` and `TURTLEBOT3_MODEL` to `burger`.
 
@@ -58,14 +67,39 @@ The tracker also subscribes to `/odom` and `/imu`. It reads the robot's forward 
 
 ## Set up and calibrate the overhead camera
 
-Plug the C922 into the workstation and position the tripod so the image includes all four field tags, the robot tag, the ball and both goal patches. The planners and the learned model assume a 2.0 m by 1.5 m field, so move the camera rather than shrinking the field if it cannot see everything. Set the camera device and image resolution in `config/overhead_camera.yaml`, then start the driver:
+Plug the C922 into the workstation and position the tripod so the image includes all four field tags, the robot tag, the ball and both goal patches. The planners and the learned model assume a 2.0 m by 1.5 m field, so move the camera rather than shrinking the field if it cannot see everything.
+
+Find the camera's device path, then the image formats it supports:
+
+```bash
+v4l2-ctl --list-devices
+v4l2-ctl -d /dev/video0 --list-formats-ext
+```
+
+The first command lists each camera with its device paths. The C922 usually appears with two, such as `/dev/video0` and `/dev/video1`; use the first, since the second carries metadata, not images. The second command lists each pixel format with the resolutions and frame rates the camera supports at it. Copy these values into `config/overhead_camera.yaml`:
+
+| Setting | What to put there |
+| --- | --- |
+| `video_device` | The device path from `--list-devices`. |
+| `pixel_format` | `mjpeg2rgb` if the formats include `MJPG`, which the C922 does. Use `yuyv2rgb` if only `YUYV` is listed. |
+| `image_width`, `image_height` | A resolution listed under that format. The C922 works at 640x480. A larger size makes the tags sharper but takes longer to process. |
+| `framerate` | A frame rate listed for that resolution. The tracker does not need more than 20. |
+
+Then start the driver:
 
 ```bash
 ros2 run usb_cam usb_cam_node_exe --ros-args \
   --params-file "$PWD/config/overhead_camera.yaml" -r __ns:=/overhead
 ```
 
-Use RViz, the ROS visualization tool, to inspect `/overhead/image_raw`. Confirm that this is the overhead view; camera topics named after a robot's fruit name usually come from its onboard camera. If the driver executable differs on this workstation, list the available ones with `ros2 pkg executables usb_cam`. If the camera does not support `mjpeg2rgb`, choose a supported pixel format in the settings file.
+Check that images are arriving from another terminal:
+
+```bash
+ros2 topic hz /overhead/image_raw     # Expect about the configured frame rate
+ros2 run rqt_image_view rqt_image_view /overhead/image_raw
+```
+
+You can also use RViz, the ROS visualization tool, to inspect `/overhead/image_raw`. Confirm that this is the overhead view; camera topics named after a robot's fruit name usually come from its onboard camera.
 
 The camera calibration tells the tracker how the lens maps points into the image. To measure it, take several images of a checkerboard with known dimensions. Start this project's capture node in a separate terminal. It only needs the camera and Rockbot environment, so you can use it before setting up field tracking or robot localization:
 
