@@ -6,6 +6,26 @@ The project's ROS programs (**nodes**) run on the lab workstation, inside its Di
 
 ## One-time setup
 
+### Quick start: `lab_setup.sh`
+
+`scripts/lab_setup.sh` walks you through steps 1 to 5 below and asks before each part. From the repository root, after `source /opt/ros/turtlebot3_ws/install/setup.bash`:
+
+```bash
+bash scripts/lab_setup.sh          # every step, in order
+bash scripts/lab_setup.sh 3 4      # only the steps you name
+```
+
+| Step | What the script does |
+| --- | --- |
+| 1 Workstation | Runs `bootstrap.sh lab` and `build_ros.sh`, offers the ROS tests, and installs `usb_cam` with `sudo apt` if it's missing. |
+| 2 Camera settings | Finds the C922, picks the pixel format, lists the sizes and frame rates it supports, and writes your choices into `config/overhead_camera.yaml`. |
+| 3 Calibration | Starts the camera, the capture node and the image viewer. Press Enter to save each checkerboard view and `d` when done. It then asks for the board's size and writes the calibration into `config/field.local.yaml`. |
+| 4 Field config | Asks for the corner tag IDs and each tag's distances to its two nearest walls in cm, then works out the coordinates and the diagonals to check with the tape. Then it asks for the robot tag's ID, height, offset and rotation, writes `config/field.local.yaml` and checks that it loads. |
+
+Each question shows the current value in square brackets, such as `[9.0]`. Press Enter to keep it, or type a new value. So if you move one corner tag, rerun `bash scripts/lab_setup.sh 4`, type that tag's two new distances, and press Enter through the rest.
+
+You still place the markers and tune the ball and goal colors (`ball`, `goal` in step 5) by hand. The sections below explain each step in full.
+
 ### 1. Workstation
 
 From the repository root, in a bash terminal:
@@ -151,6 +171,34 @@ Edit `config/field.local.yaml` (Git ignores it):
 Leave the speed `limits` at their defaults (0.22 m/s and 2.84 rad/s, the Burger's maximum); learned plans are trained at those speeds.
 
 ## Every session
+
+### Quick start: `lab_session.sh`
+
+`scripts/lab_session.sh` runs steps 1 to 4 below for you. From the repository root:
+
+```bash
+bash scripts/lab_session.sh ROBOT_NAME
+```
+
+It rebuilds anything that changed since your last pull, starts the robot base over SSH, checks the robot's topics, TF, clock and `ROS_DOMAIN_ID`, starts the camera and `rqt_image_view`, then starts bringup in preview mode. It stops with a clear message at the first thing that's wrong. Then it stays running and takes single keys:
+
+| Key | Does |
+| --- | --- |
+| space | Emergency stop |
+| `g` | Resume after an emergency stop |
+| `m` | Restart bringup with motion on (step 5). Refuses if teleop or anything else publishes `/cmd_vel`. |
+| `p` | Restart bringup in preview |
+| `r` | Reset the field and goal calibration |
+| `s` | Print `/rockbot/state` and the planner and navigator status once |
+| `q` | Quit. Bringup stops first, so the navigator sends a zero command; then the camera and robot base. |
+
+Options: `--drive` starts with motion on, `--no-viewer` skips the image viewer, `--skip-build` skips the rebuild, and `--keep-base` leaves the robot base running when you quit. Anything after `--` goes to the launch file, such as `-- planner_kind:=learned checkpoint:="$PWD/checkpoints/best.pt"`. Each process's log goes to `data/sessions/<timestamp>/`.
+
+The script starts the base with `ssh ROBOT_NAME@ROBOT_NAME`; set `ROBOT_SSH=user@host` if that's different. It can only do this without a password, so run `ssh-copy-id ROBOT_NAME@ROBOT_NAME` once. Otherwise it asks you to start the base yourself (step 1) and waits for it.
+
+You still do the preview checks in step 4 by hand. The emergency-stop key starts a ROS command, which takes a second or two, so stay within reach of the robot. The steps below are what the script does for when you want to run them one at a time.
+
+### Step by step
 
 Run `source scripts/lab_env.sh` from the repository root in **every** new workstation terminal.
 
