@@ -12,7 +12,8 @@ def state(t, robot, ball):
 
 def test_a_ball_pinned_against_the_front_triggers_a_back_off_after_three_seconds():
     recovery = StuckRecovery()
-    robot = Pose2D(0.75, -0.35, 0.3)
+    # ball pressed on the outside of the post at (1.0, -0.2)
+    robot = Pose2D(0.79, -0.32, 0.3)
     ball = (robot.x + CONTACT * math.cos(0.3), robot.y + CONTACT * math.sin(0.3))
     t, fired = 0.0, False
     while t < STUCK_SECONDS - 0.2:
@@ -44,3 +45,17 @@ def test_a_ball_in_the_goal_is_a_goal_not_a_pin():
 def test_back_off_poses_go_straight_back_twenty_cm_over_two_seconds():
     poses = back_off_poses(Pose2D(0.5, 0.2, math.pi / 2))
     assert abs(poses[-1][0] - 0.5) < 1e-9 and abs(poses[-1][1] - 0.0) < 1e-9 and abs(poses[-1][2] - math.pi / 2) < 1e-9
+
+
+def test_pausing_behind_a_still_ball_in_the_middle_of_the_field_does_not_trigger_it():
+    recovery = StuckRecovery()
+    robot = Pose2D(0.0, 0.0, 0.0)
+    for k in range(40):
+        assert not recovery.update(state(0.2 * k, robot, (CONTACT, 0.0)))
+
+
+def test_turning_in_place_beside_a_ball_at_the_post_does_not_trigger_it():
+    recovery = StuckRecovery()
+    for k in range(40):
+        robot = Pose2D(0.79 - 0.002 * k, -0.32, 0.3)  # creeping back while it lines up
+        assert not recovery.update(state(0.2 * k, robot, (0.79 + CONTACT * math.cos(0.3), -0.32 + CONTACT * math.sin(0.3))))

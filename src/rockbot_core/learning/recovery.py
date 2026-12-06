@@ -1,4 +1,6 @@
-"""Back away when the robot is pushing a ball that does not move, such as a ball pinned against a goal post.
+"""Back away when the robot presses a ball against a goal post and neither moves.
+
+The first version fired on any still ball against the robot's front, and on Lemon (Dec 6, IMG_1023) it backed away from a ball in the middle of the field every time the robot paused to line up behind it. So it now needs the ball beside a post and the robot itself not moving.
 
 From a pinned spot no plan moves the ball, so the robot would press into the post for as long as it runs. Backing up gives the planner a fresh approach from where it can line the ball up with the mouth.
 """
@@ -16,6 +18,8 @@ STUCK_SECONDS = 3.0  # how long the ball must stay put against the robot's front
 STUCK_DISTANCE = 0.02  # the ball moving less than this in STUCK_SECONDS counts as staying put
 BACK_SPEED = 0.1  # m/s while backing off
 BACK_SECONDS = 2.0  # backing off for this long moves the robot about 20 cm
+NEAR_POST = 0.15  # only a ball this close to a goal post can be pinned; anywhere else a still ball means the robot is lining up
+ROBOT_STILL = 0.03  # the robot moving less than this in STUCK_SECONDS means it is pressing, not manoeuvring
 
 
 def touching(robot, ball):
@@ -23,6 +27,10 @@ def touching(robot, ball):
     dx, dy = ball[0] - robot.x, ball[1] - robot.y
     bearing = wrap(math.atan2(dy, dx) - robot.theta)
     return math.hypot(dx, dy) <= CONTACT + 0.04 and abs(bearing) <= math.radians(60)
+
+
+def near_post(ball, goal):
+    return min(np.linalg.norm(np.asarray(ball, float) - post) for post in np.asarray(goal, float)) <= NEAR_POST
 
 
 def in_goal(ball, goal):
@@ -52,7 +60,7 @@ class StuckRecovery:
         self.reset()
 
     def reset(self):
-        self.history = []  # (stamp, ball) while the ball is against the robot's front
+        self.history = []  # (stamp, ball, robot position) while the ball is pinned-looking: against the robot's front, beside a post
         self.backing_until = -math.inf
 
     def backing(self, stamp):
@@ -64,16 +72,19 @@ class StuckRecovery:
         if self.backing(stamp):
             return True
         ball = np.asarray(state.ball, float)
-        if not touching(state.robot, ball) or in_goal(ball, state.goal):
+        robot = np.array([state.robot.x, state.robot.y])
+        if not touching(state.robot, ball) or not near_post(ball, state.goal) or in_goal(ball, state.goal):
             self.history = []
             return False
-        self.history = [(t, b) for t, b in self.history if t >= stamp - STUCK_SECONDS - 1.0] + [(stamp, ball)]
-        oldest_stamp, oldest_ball = self.history[0]
+        self.history = [h for h in self.history if h[0] >= stamp - STUCK_SECONDS - 1.0] + [(stamp, ball, robot)]
+        oldest_stamp, oldest_ball, oldest_robot = self.history[0]
         if stamp - oldest_stamp < STUCK_SECONDS:
             return False
-        if max(np.linalg.norm(b - oldest_ball) for _, b in self.history) >= STUCK_DISTANCE:
-            # it moved: keep only the last STUCK_SECONDS so an old push does not hide a new pin
-            self.history = [(t, b) for t, b in self.history if t >= stamp - STUCK_SECONDS]
+        ball_moved = max(np.linalg.norm(b - oldest_ball) for _, b, _ in self.history)
+        robot_moved = max(np.linalg.norm(r - oldest_robot) for _, _, r in self.history)
+        if ball_moved >= STUCK_DISTANCE or robot_moved >= ROBOT_STILL:
+            # something moved: keep only the last STUCK_SECONDS so an old push does not hide a new pin
+            self.history = [h for h in self.history if h[0] >= stamp - STUCK_SECONDS]
             return False
         self.history = []
         self.backing_until = stamp + BACK_SECONDS
