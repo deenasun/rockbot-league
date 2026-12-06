@@ -60,3 +60,31 @@ def test_prediction_needs_recent_motion_support_and_reset_needs_observations():
     assert not e.predict(10.31).valid
     e.reset()
     assert not e.predict(10.32).valid
+
+
+def test_ball_hidden_in_the_guide_rides_with_the_robot():
+    from rockbot_core.estimation import Estimator
+    from rockbot_core.types import Limits, Pose2D
+
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    goal = ((1.0, -0.2), (1.0, 0.2))
+    est.observe(0.0, robot=Pose2D(0.0, 0.0, 0.0), ball=(0.155, 0.0), goal=goal)
+    for k in range(1, 21):
+        est.update_odometry(k * 0.05, 0.1, 0.0)
+    est.observe(1.0, robot=Pose2D(0.1, 0.0, 0.0))
+    state = est.predict(1.0)
+    assert state.valid
+    assert abs(state.ball[0] - 0.255) < 1e-6 and abs(state.ball[1]) < 1e-6
+    assert abs(state.ball_velocity[0] - 0.1) < 1e-6
+
+
+def test_free_ball_stops_extrapolating():
+    from rockbot_core.estimation import Estimator
+    from rockbot_core.types import Limits, Pose2D
+
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    goal = ((1.0, -0.2), (1.0, 0.2))
+    est.observe(0.0, robot=Pose2D(-0.5, 0.0, 0.0), ball=(0.0, 0.0), goal=goal)
+    est.observe(0.1, robot=Pose2D(-0.5, 0.0, 0.0), ball=(0.01, 0.0))
+    far = est.predict(3.0).ball[0]
+    assert far < 0.01 + 0.4 * 0.2 + 1e-9

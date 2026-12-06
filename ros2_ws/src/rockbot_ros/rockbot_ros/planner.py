@@ -16,6 +16,7 @@ class PlannerNode(ConfiguredNode):
         kind = self.declare_parameter("planner_kind", "geometric").value
         checkpoint = self.declare_parameter("checkpoint", "").value
         steps = self.declare_parameter("flow_steps", 10).value
+        hold_noise = self.declare_parameter("hold_noise", True).value
         if kind == "flow":
             import torch
 
@@ -23,7 +24,11 @@ class PlannerNode(ConfiguredNode):
 
             torch.set_num_threads(1)
             self.planner = FlowPlanner(
-                checkpoint, self.limits, steps, ball_radius=self.cfg["ball"]["radius"]
+                checkpoint,
+                self.limits,
+                steps,
+                ball_radius=self.cfg["ball"]["radius"],
+                hold_noise=hold_noise,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

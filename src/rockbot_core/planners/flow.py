@@ -59,7 +59,7 @@ def load_policy(path, device="cpu"):
 
 
 class FlowSampler(Planner):
-    def __init__(self, checkpoint_path, num_steps=10, device="cpu", seed=None):
+    def __init__(self, checkpoint_path, num_steps=10, device="cpu", seed=None, hold_noise=False):
         self.checkpoint_path = find_checkpoint(checkpoint_path)
         self.device = torch.device(device)
         self.policy, self.normalizer, self.checkpoint = load_policy(
@@ -68,6 +68,8 @@ class FlowSampler(Planner):
         if num_steps < 1:
             raise ValueError("Euler step count must be positive")
         self.num_steps = num_steps
+        # Fresh noise every replan can pick a different plan each time (pass left of the ball, then right), which makes the robot dither. Held noise makes nearby states give nearby plans.
+        self.hold_noise = hold_noise
         self.name = self.policy.policy_type
         self.reset(seed)
 
@@ -75,6 +77,7 @@ class FlowSampler(Planner):
         super().reset(seed)
         self.generator = torch.Generator().manual_seed(int(self.rng.integers(2**62)))
         self.plan_seconds = []
+        self.held_noise = None
 
     def plan(self, state: FieldState) -> np.ndarray:
         return self.plan_samples(state, 1)[0]
@@ -92,7 +95,12 @@ class FlowSampler(Planner):
             .to(self.device)
         )
         size = self.policy.chunk_size * self.policy.action_dim
-        noise = torch.randn(count, size, generator=self.generator).to(self.device)
+        if self.hold_noise:
+            if self.held_noise is None or self.held_noise.shape != (count, size):
+                self.held_noise = torch.randn(count, size, generator=self.generator)
+            noise = self.held_noise.to(self.device)
+        else:
+            noise = torch.randn(count, size, generator=self.generator).to(self.device)
         with torch.no_grad():
             actions = self.policy.sample_actions(states, num_steps=self.num_steps, noise=noise)
         actions = self.normalizer.denormalize_action(actions.cpu().numpy())

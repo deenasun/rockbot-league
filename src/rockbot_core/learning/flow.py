@@ -12,10 +12,10 @@ from .features import state_to_features
 
 
 class FlowPlanner:
-    def __init__(self, checkpoint, limits, steps=10, seed=106, ball_radius=0.05):
+    def __init__(self, checkpoint, limits, steps=10, seed=106, ball_radius=0.05, hold_noise=False):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
-        self.sampler = FlowSampler(checkpoint, num_steps=steps, device="cpu", seed=seed)
+        self.sampler = FlowSampler(checkpoint, num_steps=steps, device="cpu", seed=seed, hold_noise=hold_noise)
         self.limits = limits
         self.fallback = GeometricPlanner(limits, ball_radius=ball_radius)
         self.plans = self.fallbacks = 0
