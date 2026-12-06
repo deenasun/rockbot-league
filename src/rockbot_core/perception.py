@@ -204,6 +204,8 @@ class Tracker:
                     if cfg["goal"]["min_width"] <= span <= cfg["goal"]["max_width"]:
                         self.goal = tuple(map(tuple, goal))
             self.estimator.observe(stamp, robot=robot, ball=ball, goal=self.goal, defender=defender)
+            if ball is None:
+                self.estimator.ball_missing(stamp, camera, cfg["tags"]["robot_height"])
             return self.predict(stamp)
         except (ValueError, cv2.error) as exc:
             return self.invalid(stamp, str(exc))

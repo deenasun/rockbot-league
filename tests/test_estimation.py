@@ -122,3 +122,44 @@ def test_free_ball_stops_extrapolating():
     est.observe(0.1, robot=Pose2D(-0.5, 0.0, 0.0), ball=(0.01, 0.0))
     far = est.predict(3.0).ball[0]
     assert far < 0.01 + 0.4 * 0.2 + 1e-9
+
+
+def test_carried_ball_in_plain_view_but_unseen_is_lost():
+    from rockbot_core.estimation import LOST_AFTER, Estimator, hidden_by_robot
+    from rockbot_core.types import Limits, Pose2D
+
+    camera = (0.0, 2.0, 1.2)  # off the near long side, looking across the field
+    robot = Pose2D(0.0, 0.0, 0.0)
+    # the robot hides the floor just behind it from this camera, but not its front
+    assert hidden_by_robot(camera, robot, (0.0, -0.17), 0.21)
+    assert not hidden_by_robot(camera, robot, (0.155, 0.0), 0.21)
+
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    goal = ((1.0, -0.2), (1.0, 0.2))
+    est.observe(0.0, robot=robot, ball=(0.155, 0.0), goal=goal)
+    stamp = 0.0
+    for k in range(LOST_AFTER):
+        stamp = 0.5 + 0.25 * k
+        for j in range(5):
+            est.update_odometry(stamp - 0.2 + 0.05 * j, 0.0, 0.0)
+        est.observe(stamp, robot=robot)
+        assert abs(est.predict(stamp).ball[0] - 0.155) < 1e-6  # still carried until the last miss
+        est.ball_missing(stamp, camera, 0.21)
+    assert est.guide_offset is None
+
+
+def test_carried_ball_behind_the_robot_from_the_camera_stays_carried():
+    from rockbot_core.estimation import LOST_AFTER, Estimator
+    from rockbot_core.types import Limits, Pose2D
+
+    camera = (0.0, 2.0, 1.2)
+    robot = Pose2D(0.0, 0.0, -1.5708)  # facing away from the camera, so the guide is in the robot's shadow
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    est.observe(0.0, robot=robot, ball=(0.0, -0.155), goal=((1.0, -0.2), (1.0, 0.2)))
+    for k in range(LOST_AFTER + 2):
+        stamp = 0.5 + 0.25 * k
+        for j in range(5):
+            est.update_odometry(stamp - 0.2 + 0.05 * j, 0.0, 0.0)
+        est.observe(stamp, robot=robot)
+        est.ball_missing(stamp, camera, 0.21)
+    assert est.guide_offset is not None

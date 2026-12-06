@@ -20,6 +20,24 @@ GUIDE_REACH = ROBOT_RADIUS + BALL_RADIUS + 0.08  # farthest last sighting, from 
 GUIDE_BEHIND = 0.03  # how far behind the axle a last sighting may be
 CARRY_AFTER = 0.2  # seconds unseen before the ball is assumed to ride in the guide
 EXTRAPOLATE_FOR = 0.4  # most seconds a free ball keeps moving at its last velocity
+LOST_AFTER = 3  # camera frames in a row with the guide in plain view and no ball before the carried ball counts as lost
+ROBOT_SHADOW_RADIUS = 0.12  # the robot as a cylinder this wide, for working out what it hides from the camera
+
+
+def hidden_by_robot(camera, robot, ball, robot_height, ball_radius=BALL_RADIUS):
+    """Return True if the robot could hide any of the ball from the overhead camera.
+
+    The robot is a cylinder of ROBOT_SHADOW_RADIUS up to robot_height. The ball counts as hidden if the line from the camera to its center or to its top passes through that cylinder.
+    """
+    camera = np.asarray(camera, float)
+    center = np.array([robot.x, robot.y])
+    for height in (ball_radius, 2 * ball_radius):
+        target = np.array([ball[0], ball[1], height])
+        for t in np.linspace(0, 1, 60):
+            point = camera + t * (target - camera)
+            if point[2] <= robot_height and np.linalg.norm(point[:2] - center) <= ROBOT_SHADOW_RADIUS:
+                return True
+    return False
 
 
 class Estimator:
@@ -32,6 +50,7 @@ class Estimator:
         self.robot_stamp = self.ball_stamp = -1.0
         self.ball_velocity = np.zeros(2)
         self.guide_offset = None
+        self.misses = 0
         self.motion = {"odom": [], "imu": []}
         self.bad = set()
 
@@ -71,6 +90,7 @@ class Estimator:
                 self.ball_velocity = np.zeros(2)
             self.ball, self.ball_stamp = point, stamp
             self.guide_offset = None
+            self.misses = 0
             if self.robot is not None:
                 r = robot if robot is not None else self.robot
                 dx, dy = point[0] - r.x, point[1] - r.y
@@ -81,6 +101,21 @@ class Estimator:
         if goal is not None:
             self.goal = tuple(map(tuple, goal))
         self.defender = None if defender is None else tuple(defender)
+
+    def ball_missing(self, stamp, camera, robot_height):
+        """Call when a camera frame shows no ball. A carried ball that the robot could not be hiding has fallen out of the guide.
+
+        Without this the robot drives on for the whole ball timeout as if it still had the ball, then sees it again far behind.
+        """
+        if self.guide_offset is None or self.robot is None or stamp - self.ball_stamp <= CARRY_AFTER:
+            return
+        state = self.predict(stamp)
+        if hidden_by_robot(camera, state.robot, state.ball, robot_height):
+            self.misses = 0
+            return
+        self.misses += 1
+        if self.misses >= LOST_AFTER:
+            self.guide_offset = None
 
     def _velocity(self, now):
         odom = [row for row in self.motion["odom"] if row[0] <= now + 1e-9]
