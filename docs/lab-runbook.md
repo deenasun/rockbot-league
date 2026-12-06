@@ -24,7 +24,7 @@ bash scripts/lab_setup.sh 3 4      # only the steps you name
 
 Each question shows the current value in square brackets, such as `[9.0]`. Press Enter to keep it, or type a new value. So if you move one corner tag, rerun `bash scripts/lab_setup.sh 4`, type that tag's two new distances, and press Enter through the rest.
 
-You still place the markers and tune the ball and goal colors (`ball`, `goal` in step 5) by hand. The sections below explain each step in full.
+You still place the markers and tune the ball and goal colors ([step 6](#6-ball-and-goal-colors)) yourself. The sections below explain each step in full.
 
 ### 1. Workstation
 
@@ -166,9 +166,31 @@ Edit `config/field.local.yaml` (Git ignores it):
 | `tags.robot_height` | The robot tag's measured height. |
 | `tags.offset_xy` | The tag's offset from the axle center, `[forward, left]`, in meters. |
 | `tags.mounting_yaw` | 0 if the tag's top edge faces forward; otherwise its rotation in radians. |
-| `ball`, `goal` | OpenCV HSV color ranges: hue 0–179, saturation and brightness 0–255. Adjust them while looking at the camera image under the lab's lighting. |
+| `ball`, `goal` | OpenCV HSV color ranges: hue 0–179, saturation and brightness 0–255. Set them in [step 6](#6-ball-and-goal-colors). |
 
 Leave the speed `limits` at their defaults (0.22 m/s and 2.84 rad/s, the Burger's maximum); learned plans are trained at those speeds.
+
+### 6. Ball and goal colors
+
+The tracker finds the ball and the two goal patches by color, so set their HSV ranges under the lab's lighting with `scripts/color_hsv.py`. Redo this if the lighting changes.
+
+1. With the camera running, put the ball on the field and save a frame with the save button in `rqt_image_view`. Save a second frame with the ball in a darker spot, such as near a wall.
+2. Read the ball's colors. Click several spots on the ball (the lit side, the shadowed side, near the edge), then press any key:
+
+   ```bash
+   /usr/bin/python3 scripts/color_hsv.py frame.png
+   ```
+
+   This uses the workstation's own Python, because the `.venv`'s OpenCV can't open windows. If it fails, do it without a window: `python scripts/color_hsv.py frame.png --grid` writes `frame_grid.png` with pixel coordinates drawn on it; read where the ball is, then run `python scripts/color_hsv.py frame.png --at X,Y X,Y X,Y` with a few spots on the ball.
+3. Paste the suggested `lower` and `upper` under `ball:` in `config/field.local.yaml`.
+4. Repeat steps 2 and 3 for the goal: click on both goal patches and paste the result under `goal:`.
+5. Check the result with the tracker's own detection, using each saved frame:
+
+   ```bash
+   python scripts/color_hsv.py frame.png --check config/field.local.yaml
+   ```
+
+   It needs all four corner tags and the robot tag found, exactly one ball blob and exactly two goal blobs. It writes `frame_check.png` with what it found marked. If something else matches, such as skin, a wall or the robot, narrow the range on the channel that separates it: compare its values with `--at`. If part of the ball is missing, widen the range.
 
 ## Every session
 
@@ -260,7 +282,7 @@ Check, using `ros2 topic echo`:
 - [ ] `/rockbot/trajectory` shows a sensible plan, and `/rockbot/candidate_cmd_vel` shows the commands the navigator would send.
 - [ ] Covering the robot tag stops the candidate commands within 0.75 s. Covering the ball stops them within 0.4 s. Covering a corner tag changes nothing.
 
-`/rockbot/planner_status` and `/rockbot/navigation_status` say why the planner or navigator is not producing commands.
+`/rockbot/planner_status` and `/rockbot/navigation_status` say why the planner or navigator is not producing commands. If the state tracker keeps logging that it's waiting for the robot, ball or goal, save a frame and run the check in [one-time setup, step 6](#6-ball-and-goal-colors).
 
 In preview mode the navigator publishes nothing to `/cmd_vel`, so you can drive with keyboard teleop to record demonstrations ([data and training](data-and-training.md)). The navigator doesn't check teleop commands.
 

@@ -227,8 +227,8 @@ done
 
 step "Done"
 cat <<EOF
-  Still by hand: tune the ball and goal HSV ranges in config/field.local.yaml under the lab's
-  lighting (hue 0-179, saturation and value 0-255).
+  Still to do: set the ball and goal colors with scripts/color_hsv.py
+  (docs/lab-runbook.md, one-time setup, step 6).
   Check the measurements in the preview at the start of your first session:
     bash scripts/lab_session.sh ROBOT_NAME
   Drive the robot forward and confirm the reported heading points the way it moves.
