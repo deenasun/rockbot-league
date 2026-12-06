@@ -6,7 +6,6 @@ import numpy as np
 
 from .geometry import integrate, wrap
 from .motion.diff_drive import saturate
-from .motion.feasibility import TOLERANCE
 from .motion.kanayama import tracking_twist
 from .types import Command, Pose2D, Trajectory
 
@@ -101,21 +100,22 @@ def validate_trajectory(plan, state, now, limits):
     for p in plan.poses:
         dx, dy = p.x - previous.x, p.y - previous.y
         turn = wrap(p.theta - previous.theta)
-        # Waypoints may go up to TOLERANCE over the speed limits, because the commands sent while following them are clipped to the limits anyway.
-        if math.hypot(dx, dy) > limits.max_linear * (1 + TOLERANCE) * plan.dt + 1e-6:
+        # Waypoints may go up to plan_speed_tolerance over the speed limits, because the commands sent while following them are clipped to the limits anyway.
+        tolerance = 1 + limits.plan_speed_tolerance
+        if math.hypot(dx, dy) > limits.max_linear * tolerance * plan.dt + 1e-6:
             return "excessive waypoint speed"
-        if abs(turn) > limits.max_angular * (1 + TOLERANCE) * plan.dt + 1e-6:
+        if abs(turn) > limits.max_angular * tolerance * plan.dt + 1e-6:
             return "excessive waypoint turn rate"
         mid = previous.theta + turn / 2
         lateral = -math.sin(mid) * dx + math.cos(mid) * dy
         forward = math.cos(mid) * dx + math.sin(mid) * dy
-        if abs(lateral) > 0.015:
+        if abs(lateral) > limits.max_lateral_step:
             return "nonholonomic segment"
         sinc = 1.0 if abs(turn) < 1e-9 else math.sin(turn / 2) / (turn / 2)
         v, w = forward / (sinc * plan.dt), turn / plan.dt
         if (
             max(abs(v - w * limits.wheel_separation / 2), abs(v + w * limits.wheel_separation / 2))
-            > limits.max_linear * (1 + TOLERANCE) + 1e-6
+            > limits.max_linear * tolerance + 1e-6
         ):
             return "excessive wheel speed"
         start = np.maximum(depths(previous), reference)
