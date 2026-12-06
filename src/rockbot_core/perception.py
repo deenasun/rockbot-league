@@ -70,6 +70,24 @@ def color_blobs(image, color):
     return sorted(blobs, key=lambda b: b.area, reverse=True)
 
 
+def detector_parameters():
+    """ArUco settings that find small or dim tags; the defaults missed the robot tag in the lab frames."""
+    params = cv2.aruco.DetectorParameters()
+    params.adaptiveThreshWinSizeMin = 3
+    params.adaptiveThreshWinSizeMax = 63
+    params.adaptiveThreshWinSizeStep = 4
+    params.minMarkerPerimeterRate = 0.01
+    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    return params
+
+
+def darken(image, gamma):
+    """Gray copy with the mid-tones pushed down, so tag ink that the camera washes out to gray reads as black."""
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    table = (255 * (np.arange(256) / 255.0) ** gamma).astype(np.uint8)
+    return cv2.LUT(gray, table)
+
+
 class Tracker:
     """Track the robot and ball from camera images, filling gaps with the robot's own motion sensors.
 
@@ -84,7 +102,9 @@ class Tracker:
 
         self.cfg = config
         dictionary = getattr(cv2.aruco, config["tags"]["dictionary"])
-        self.detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(dictionary))
+        self.detector = cv2.aruco.ArucoDetector(
+            cv2.aruco.getPredefinedDictionary(dictionary), detector_parameters()
+        )
         self.estimator = Estimator(limits_from_config(config), config["field"]["frame"])
         self.reset()
 
@@ -121,7 +141,9 @@ class Tracker:
         k = np.asarray(cfg["camera"]["matrix"], dtype=float)
         try:
             image = cv2.undistort(image, k, np.asarray(cfg["camera"]["distortion"], float))
-            corners, ids, _ = self.detector.detectMarkers(image)
+            corners, ids, _ = self.detector.detectMarkers(
+                darken(image, cfg["tags"].get("gamma", 3.0))
+            )
             detected = (
                 {}
                 if ids is None
