@@ -15,9 +15,10 @@ from .field import BALL_RADIUS, ROBOT_RADIUS
 from .geometry import integrate
 from .types import Pose2D, State
 
-# A ball last seen this close in front of the robot is in its guide: the overhead camera loses it behind the robot while pushing, so it is carried along instead of left where it was last seen.
-GUIDE_FORWARD = (ROBOT_RADIUS - 0.03, ROBOT_RADIUS + BALL_RADIUS + 0.07)
-GUIDE_SIDEWAYS = 0.09
+# A ball last seen this close to the robot, and not behind it, is in its guide: the overhead camera loses it behind the robot while pushing, and the last sliver it sees sits against the robot's side. So the hidden ball is carried along, touching the front, instead of left where it was last seen.
+GUIDE_REACH = ROBOT_RADIUS + BALL_RADIUS + 0.08  # farthest last sighting, from the axle, that counts as in the guide
+GUIDE_BEHIND = 0.03  # how far behind the axle a last sighting may be
+GUIDE_ANGLE = math.radians(40)  # the carried ball sits at most this far off straight ahead
 CARRY_AFTER = 0.2  # seconds unseen before the ball is assumed to ride in the guide
 EXTRAPOLATE_FOR = 0.4  # most seconds a free ball keeps moving at its last velocity
 
@@ -76,8 +77,10 @@ class Estimator:
                 dx, dy = point[0] - r.x, point[1] - r.y
                 c, s = math.cos(r.theta), math.sin(r.theta)
                 forward, sideways = c * dx + s * dy, -s * dx + c * dy
-                if GUIDE_FORWARD[0] <= forward <= GUIDE_FORWARD[1] and abs(sideways) <= GUIDE_SIDEWAYS:
-                    self.guide_offset = (forward, sideways)
+                if math.hypot(forward, sideways) <= GUIDE_REACH and forward >= -GUIDE_BEHIND:
+                    angle = max(-GUIDE_ANGLE, min(GUIDE_ANGLE, math.atan2(sideways, forward)))
+                    touching = ROBOT_RADIUS + BALL_RADIUS
+                    self.guide_offset = (touching * math.cos(angle), touching * math.sin(angle))
         if goal is not None:
             self.goal = tuple(map(tuple, goal))
         self.defender = None if defender is None else tuple(defender)
