@@ -1,0 +1,46 @@
+import math
+
+from rockbot_core.learning.recovery import BACK_SECONDS, CONTACT, STUCK_SECONDS, StuckRecovery, back_off_poses
+from rockbot_core.types import Pose2D, State
+
+GOAL = ((1.0, -0.2), (1.0, 0.2))
+
+
+def state(t, robot, ball):
+    return State(t, robot, ball, (0.0, 0.0), GOAL)
+
+
+def test_a_ball_pinned_against_the_front_triggers_a_back_off_after_three_seconds():
+    recovery = StuckRecovery()
+    robot = Pose2D(0.75, -0.35, 0.3)
+    ball = (robot.x + CONTACT * math.cos(0.3), robot.y + CONTACT * math.sin(0.3))
+    t, fired = 0.0, False
+    while t < STUCK_SECONDS - 0.2:
+        assert not recovery.update(state(t, robot, ball))
+        t += 0.2
+    while not fired and t < STUCK_SECONDS + 0.5:
+        fired = recovery.update(state(t, robot, ball))
+        t += 0.2
+    assert fired
+    # it keeps backing off for BACK_SECONDS, then plans normally again
+    assert recovery.update(state(t + BACK_SECONDS - 0.3, robot, ball))
+    assert not recovery.update(state(t + BACK_SECONDS + 0.1, Pose2D(0.5, -0.4, 0.3), (0.0, 0.0)))
+
+
+def test_a_ball_being_pushed_along_never_triggers_it():
+    recovery = StuckRecovery()
+    for k in range(40):
+        robot = Pose2D(0.1 * k * 0.2, 0.0, 0.0)
+        assert not recovery.update(state(0.2 * k, robot, (robot.x + CONTACT, 0.0)))
+
+
+def test_a_ball_in_the_goal_is_a_goal_not_a_pin():
+    recovery = StuckRecovery()
+    robot = Pose2D(0.9, 0.0, 0.0)
+    for k in range(30):
+        assert not recovery.update(state(0.2 * k, robot, (1.04, 0.0)))
+
+
+def test_back_off_poses_go_straight_back_twenty_cm_over_two_seconds():
+    poses = back_off_poses(Pose2D(0.5, 0.2, math.pi / 2))
+    assert abs(poses[-1][0] - 0.5) < 1e-9 and abs(poses[-1][1] - 0.0) < 1e-9 and abs(poses[-1][2] - math.pi / 2) < 1e-9

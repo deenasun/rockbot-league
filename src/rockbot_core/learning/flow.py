@@ -11,11 +11,20 @@ from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
 from .push_model import rank
+from .recovery import StuckRecovery, back_off_poses
 
 
 class FlowPlanner:
     def __init__(
-        self, checkpoint, limits, steps=10, seed=106, ball_radius=0.05, hold_noise=False, candidates=1
+        self,
+        checkpoint,
+        limits,
+        steps=10,
+        seed=106,
+        ball_radius=0.05,
+        hold_noise=False,
+        candidates=1,
+        recover=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -28,11 +37,27 @@ class FlowPlanner:
         # With several candidates, each replan samples that many plans and keeps the one a simple push model says sends the ball closest to the goal (see push_model).
         self.candidates = candidates
         self.previous_poses = None
+        # Back away from a ball that stays put against the robot's front, such as one pinned on a post (see recovery).
+        self.recovery = StuckRecovery() if recover else None
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
             raise ValueError("valid finite state required")
         self.plans += 1
+        if self.recovery is not None and self.recovery.update(state):
+            plan = Trajectory(
+                state.stamp,
+                state.robot,
+                tuple(Pose2D(*p) for p in back_off_poses(state.robot)),
+                planner="backoff",
+                frame=state.frame,
+            )
+            rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+            if not rejection:
+                self.last_rejection = ""
+                self.previous_poses = None
+                return plan
+            self.recovery.reset()  # backing up is blocked, so plan normally
         rejection = ""
         try:
             samples = np.asarray(self._sample_candidates(state), float)

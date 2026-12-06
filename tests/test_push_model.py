@@ -14,14 +14,14 @@ def straight(start, heading, step=0.04):
 
 def test_a_centered_ball_is_pushed_straight_ahead():
     start = Pose2D(0.0, 0.0, 0.0)
-    end, direction, pushing = predict_ball(start, straight(start, 0.0), (CONTACT, 0.0), 0.25)
+    end, direction, pushing, _ = predict_ball(start, straight(start, 0.0), (CONTACT, 0.0), 0.25)
     assert pushing and abs(end[1]) < 1e-9 and end[0] > CONTACT + 0.3 and direction[0] > 0.999
 
 
 def test_an_off_center_ball_drifts_further_to_its_side():
     start = Pose2D(0.0, 0.0, 0.0)
     ball = (CONTACT * math.cos(-0.4), CONTACT * math.sin(-0.4))
-    end, direction, pushing = predict_ball(start, straight(start, 0.0), ball, 0.25)
+    end, direction, pushing, _ = predict_ball(start, straight(start, 0.0), ball, 0.25)
     assert end[1] < ball[1] and direction[1] < 0
 
 
@@ -38,3 +38,17 @@ def test_pushing_the_ball_toward_the_goal_ranks_above_pushing_it_away_or_missing
         np.array([[p.x, p.y, p.theta] for p in straight(start, 0.0)]),  # pushes it at the goal
     ]
     assert rank(start, plans, ball, GOAL, 0.25)[0] == 1
+
+
+def test_a_ball_pushed_into_a_post_stops_there():
+    start = Pose2D(0.7, 0.2, 0.0)
+    end, _, _, pinned = predict_ball(start, straight(start, 0.0), (0.7 + CONTACT, 0.2), 0.25, posts=GOAL)
+    assert pinned and np.linalg.norm(end - np.array(GOAL[1])) >= 0.069
+
+
+def test_slipping_the_ball_past_the_post_ranks_above_pinning_it():
+    start = Pose2D(0.7, 0.17, 0.0)
+    ball = (0.7 + CONTACT, 0.17)
+    into_post = np.array([[p.x, p.y, p.theta] for p in straight(start, 0.0)])
+    into_mouth = np.array([[p.x, p.y, p.theta] for p in straight(start, -0.6)])
+    assert rank(start, [into_post, into_mouth], ball, GOAL, 0.25)[0] == 1

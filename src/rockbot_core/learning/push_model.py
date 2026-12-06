@@ -16,6 +16,8 @@ from ..types import Pose2D
 CONTACT = ROBOT_RADIUS + BALL_RADIUS
 SLIP_BEARING = math.radians(60)  # a ball this far off the robot's heading slides off its front
 SUBSTEPS = 5  # pushes worked out between two waypoints
+POST_CLEARANCE = BALL_RADIUS + 0.02  # a ball center closer than this to a goal post is pressed against it and stops
+PINNED_COST = 0.3  # extra cost for a plan that ends with the ball pressed against a post
 
 
 def segment_twist(a, b, dt):
@@ -37,30 +39,35 @@ def push(robot, ball):
     return np.array([robot.x, robot.y]) + offset / distance * CONTACT, True
 
 
-def predict_ball(start, poses, ball, dt):
-    """Follow the plan from pose `start` and push the ball along the way.
+def predict_ball(start, poses, ball, dt, posts=()):
+    """Follow the plan from pose `start` and push the ball along the way. A push that would drive the ball into one of `posts` leaves it where it is.
 
-    Returns the ball's end position, the direction of its last push (None if never pushed), and whether the ball is still on the robot's front at the end.
+    Returns the ball's end position, the direction of its last push (None if never pushed), whether the ball is still on the robot's front at the end, and whether a post stopped it.
     """
     ball = np.asarray(ball, float)
+    posts = np.asarray(posts, float).reshape(-1, 2)
     direction, pushing = None, False
     previous = start
     for pose in poses:
         v, w = segment_twist(previous, pose, dt)
         for k in range(1, SUBSTEPS + 1):
             before = ball
-            ball, pushing = push(integrate(previous, v, w, k * dt / SUBSTEPS), ball)
+            pushed, pushing = push(integrate(previous, v, w, k * dt / SUBSTEPS), ball)
+            if len(posts) and np.min(np.linalg.norm(posts - pushed, axis=1)) < POST_CLEARANCE:
+                # the post holds the ball and the ball holds the robot, so nothing moves from here on
+                return ball, direction if direction is not None else np.zeros(2), True, True
+            ball = pushed
             moved = ball - before
             if pushing and np.linalg.norm(moved) > 1e-6:
                 direction = moved / np.linalg.norm(moved)
         previous = pose
-    return ball, direction, pushing
+    return ball, direction, pushing, False
 
 
 def plan_score(start, poses, ball, goal, dt):
     """Lower is better: how far the predicted ball ends from a point 10 cm inside the goal mouth.
 
-    A ball sent across the goal line outside the posts costs 10. Returns None when the plan never pushes the ball, because then the push model has nothing to say.
+    A ball sent across the goal line outside the posts costs 10, and one left pressed against a post costs PINNED_COST more. Returns None when the plan never pushes the ball, because then the push model has nothing to say.
     Scoring the ball's end point beat scoring where its last push would cross the goal line (23 against 15 to 17 goals of 45 in a toy world with a guide that lets the ball slip), because moving the ball forward matters more than aiming it exactly.
     """
     posts = np.asarray(goal, float)
@@ -71,12 +78,12 @@ def plan_score(start, poses, ball, goal, dt):
     normal = np.array([tangent[1], -tangent[0]])
     if np.dot(normal, center - np.asarray(ball)) < 0:
         normal = -normal  # point from the field into the goal
-    end, direction, _ = predict_ball(start, poses, ball, dt)
+    end, direction, _, pinned = predict_ball(start, poses, ball, dt, posts)
     if direction is None:
         return None
     if np.dot(end - center, normal) > 0 and abs(np.dot(end - center, tangent)) > width / 2 - BALL_RADIUS:
         return 10.0
-    return float(np.linalg.norm(end - (center + normal * 0.1)))
+    return float(np.linalg.norm(end - (center + normal * 0.1))) + (PINNED_COST if pinned else 0.0)
 
 
 def rank(start, candidates, ball, goal, dt, previous=None):

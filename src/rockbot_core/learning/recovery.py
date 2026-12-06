@@ -1,0 +1,80 @@
+"""Back away when the robot is pushing a ball that does not move, such as a ball pinned against a goal post.
+
+From a pinned spot no plan moves the ball, so the robot would press into the post for as long as it runs. Backing up gives the planner a fresh approach from where it can line the ball up with the mouth.
+"""
+
+import math
+
+import numpy as np
+
+from ..field import BALL_RADIUS, ROBOT_RADIUS, WAYPOINT_DT
+from ..geometry import wrap
+from ..types import Pose2D
+
+CONTACT = ROBOT_RADIUS + BALL_RADIUS
+STUCK_SECONDS = 3.0  # how long the ball must stay put against the robot's front before backing off
+STUCK_DISTANCE = 0.02  # the ball moving less than this in STUCK_SECONDS counts as staying put
+BACK_SPEED = 0.1  # m/s while backing off
+BACK_SECONDS = 2.0  # backing off for this long moves the robot about 20 cm
+
+
+def touching(robot, ball):
+    """Return True if the ball is against the robot's front."""
+    dx, dy = ball[0] - robot.x, ball[1] - robot.y
+    bearing = wrap(math.atan2(dy, dx) - robot.theta)
+    return math.hypot(dx, dy) <= CONTACT + 0.04 and abs(bearing) <= math.radians(60)
+
+
+def in_goal(ball, goal):
+    """Return True if the ball is past the goal line between the posts, which is a goal, not a pinned ball."""
+    posts = np.asarray(goal, float)
+    center = posts.mean(axis=0)
+    tangent = posts[1] - posts[0]
+    width = float(np.linalg.norm(tangent))
+    tangent /= width
+    normal = np.array([tangent[1], -tangent[0]])
+    if np.dot(normal, -center) > 0:
+        normal = -normal  # point from the field center into the goal
+    offset = np.asarray(ball, float) - center
+    return np.dot(offset, normal) > 0 and abs(np.dot(offset, tangent)) <= width / 2
+
+
+def back_off_poses(robot, dt=WAYPOINT_DT):
+    """Eight poses straight back from the robot at BACK_SPEED, keeping its heading."""
+    c, s = math.cos(robot.theta), math.sin(robot.theta)
+    return np.array(
+        [[robot.x - c * BACK_SPEED * dt * k, robot.y - s * BACK_SPEED * dt * k, robot.theta] for k in range(1, 9)]
+    )
+
+
+class StuckRecovery:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.history = []  # (stamp, ball) while the ball is against the robot's front
+        self.backing_until = -math.inf
+
+    def backing(self, stamp):
+        return stamp < self.backing_until
+
+    def update(self, state):
+        """Record this state and return True if the robot should back off now."""
+        stamp = state.stamp
+        if self.backing(stamp):
+            return True
+        ball = np.asarray(state.ball, float)
+        if not touching(state.robot, ball) or in_goal(ball, state.goal):
+            self.history = []
+            return False
+        self.history = [(t, b) for t, b in self.history if t >= stamp - STUCK_SECONDS - 1.0] + [(stamp, ball)]
+        oldest_stamp, oldest_ball = self.history[0]
+        if stamp - oldest_stamp < STUCK_SECONDS:
+            return False
+        if max(np.linalg.norm(b - oldest_ball) for _, b in self.history) >= STUCK_DISTANCE:
+            # it moved: keep only the last STUCK_SECONDS so an old push does not hide a new pin
+            self.history = [(t, b) for t, b in self.history if t >= stamp - STUCK_SECONDS]
+            return False
+        self.history = []
+        self.backing_until = stamp + BACK_SECONDS
+        return True
