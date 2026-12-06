@@ -78,10 +78,10 @@ def test_ball_hidden_in_the_guide_rides_with_the_robot():
     assert abs(state.ball_velocity[0] - 0.1) < 1e-6
 
 
-def test_ball_last_seen_against_the_side_is_carried_in_front():
+def test_ball_last_seen_against_the_side_is_carried_dead_ahead():
     import math
 
-    from rockbot_core.estimation import GUIDE_ANGLE, Estimator
+    from rockbot_core.estimation import Estimator
     from rockbot_core.field import BALL_RADIUS, ROBOT_RADIUS
     from rockbot_core.types import Limits, Pose2D
 
@@ -96,8 +96,7 @@ def test_ball_last_seen_against_the_side_is_carried_in_front():
     dx, dy = ball[0] - 0.585, ball[1] - 0.088
     c, s = math.cos(-0.02), math.sin(-0.02)
     forward, sideways = c * dx + s * dy, -s * dx + c * dy
-    assert abs(math.hypot(forward, sideways) - (ROBOT_RADIUS + BALL_RADIUS)) < 1e-6
-    assert abs(math.atan2(sideways, forward) + GUIDE_ANGLE) < 1e-6
+    assert abs(forward - (ROBOT_RADIUS + BALL_RADIUS)) < 1e-6 and abs(sideways) < 1e-6
 
 
 def test_ball_far_from_the_robot_is_not_carried():

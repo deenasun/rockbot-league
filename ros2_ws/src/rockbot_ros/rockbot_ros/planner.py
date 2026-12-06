@@ -16,7 +16,7 @@ class PlannerNode(ConfiguredNode):
         kind = self.declare_parameter("planner_kind", "geometric").value
         checkpoint = self.declare_parameter("checkpoint", "").value
         steps = self.declare_parameter("flow_steps", 10).value
-        hold_noise = self.declare_parameter("hold_noise", True).value
+        hold_noise = self.declare_parameter("hold_noise", False).value
         if kind == "flow":
             import torch
 
