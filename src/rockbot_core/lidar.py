@@ -25,6 +25,11 @@ def scan_points(ranges, angle_min, angle_increment, range_min, range_max, laser_
     ):
         return (), False
     ranges = np.asarray(ranges, float)
+    # the turtlebot lidar reports no return as nan; a scan that is mostly nan is a dead sensor, not a clear path
+    no_return = np.isnan(ranges)
+    if np.mean(no_return) > 0.25:
+        return (), False
+    ranges[no_return] = np.inf
     finite_hits = np.isfinite(ranges) & (ranges >= range_min) & (ranges <= range_max)
     usable = finite_hits | np.isposinf(ranges)
     # Reject the scan if anything is closer than the sensor can measure, since that could be an obstacle touching it. A few missing readings are fine, but not more than 10%.
