@@ -107,7 +107,11 @@ def calibrate(args):
             corners.append(found)
     if len(corners) < 8:
         raise ValueError("need at least eight usable checkerboard images at varied positions/tilts")
-    rms, k, d, _, _ = cv2.calibrateCamera(objects, corners, size, None, None)
+    # Fix k3 at 0: the overhead webcam has mild distortion, and with views that miss the image
+    # corners a free k3 fits the center well but warps the corners, where the field tags are.
+    rms, k, d, _, _ = cv2.calibrateCamera(
+        objects, corners, size, None, None, flags=cv2.CALIB_FIX_K3
+    )
     cfg["camera"] = {
         "matrix": k.tolist(),
         "distortion": d.ravel().tolist(),

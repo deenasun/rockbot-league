@@ -149,8 +149,9 @@ setup_calibration() {
   cat <<EOF
 
   Hold the printed checkerboard in view. When the image in the viewer is sharp, press
-  ${bold}Enter${reset} to save it. Save at least 8 views: move the board around the whole image and
-  change its distance and tilt. Press ${bold}d${reset} when done, ${bold}q${reset} to abort.
+  ${bold}Enter${reset} to save it. Save about 15 views, including some with the board touching each
+  edge and each corner of the image, where the field tags are. Change its distance and tilt too.
+  Press ${bold}d${reset} when done, ${bold}q${reset} to abort.
 
 EOF
   local count=0 key out saved capture_dir=""

@@ -98,14 +98,33 @@ def check(image, config_path, out_path):
     from rockbot_core.perception import ColorRange, color_blobs
 
     cfg = load_config(config_path)
-    if cfg["camera"]["matrix"] is not None:  # the tracker works on the undistorted image
-        image = cv2.undistort(
-            image, np.array(cfg["camera"]["matrix"], float), np.array(cfg["camera"]["distortion"])
+    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg["tags"]["dictionary"]))
+    detector = cv2.aruco.ArucoDetector(dictionary)
+    h, w = image.shape[:2]
+    if [w, h] != list(cfg["camera"]["image_size"]):
+        print(
+            f"PROBLEM: the frame is {w}x{h} but the calibration is for {cfg['camera']['image_size']}."
+        )
+    if cfg["camera"]["matrix"] is None:
+        print("PROBLEM: no camera calibration in this config; the tracker won't run.")
+    else:  # the tracker works on the undistorted image
+        k = np.array(cfg["camera"]["matrix"], float)
+        d = np.array(cfg["camera"]["distortion"], float)
+        edges = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
+        moved = np.linalg.norm(cv2.undistortPoints(edges[:, None], k, d, P=k)[:, 0] - edges, axis=1)
+        print(f"Undistortion moves the image corners by {moved.max():.0f} px.", end=" ")
+        if moved.max() > 0.025 * w:  # 15 px at 640 wide
+            print("PROBLEM: that's too much for this webcam; redo the camera calibration.")
+        else:
+            print("ok")
+        _, raw_ids, _ = detector.detectMarkers(image)
+        image = cv2.undistort(image, k, d)
+        print(
+            f"Tags found before undistorting: {sorted(int(i) for i in raw_ids.ravel()) if raw_ids is not None else 'none'}"
         )
     out = image.copy()
 
-    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg["tags"]["dictionary"]))
-    corners, ids, _ = cv2.aruco.ArucoDetector(dictionary).detectMarkers(image)
+    corners, ids, _ = detector.detectMarkers(image)
     found = set() if ids is None else {int(i) for i in ids.ravel()}
     if ids is not None:
         cv2.aruco.drawDetectedMarkers(out, corners, ids)

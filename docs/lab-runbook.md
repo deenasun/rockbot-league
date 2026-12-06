@@ -94,7 +94,7 @@ Redo this after changing the resolution, focus or lens.
    ros2 service call /calibration_capture/save std_srvs/srv/Trigger '{}'
    ```
 
-   Save at least eight views, moving the board around the image and changing its distance and tilt.
+   Save about 15 views. Include some with the board touching each edge and each corner of the image, because the field tags sit near the corners and a calibration from central views only can warp them. Change the board's distance and tilt too.
 4. Stop the capture node with Ctrl-C and compute the calibration from the folder it printed:
 
    ```bash
@@ -104,7 +104,7 @@ Redo this after changing the resolution, focus or lens.
 
    `--cols` and `--rows` count the board's **inner** corners, and `--square` is one square's side in meters. The command starts from `config/field.yaml` and writes the result to `config/field.local.yaml`, your own config for this field. If that file already exists, add `--config config/field.local.yaml` so your other settings are kept.
 
-The command prints the RMS reprojection error in pixels; under about 1 pixel is usually a good fit. A good fit doesn't prove field positions are right, so you still check them in [every session, step 4](#4-preview-without-motion).
+The command prints the RMS reprojection error in pixels; under about 1 pixel is usually a good fit. A low error only means the model fits the views you took, so check the result on a frame of the field: `python scripts/color_hsv.py frame.png --check config/field.local.yaml` warns if undistorting warps the image corners. It also doesn't prove field positions are right, so you still check them in [every session, step 4](#4-preview-without-motion).
 
 ### 4. Field markers
 
