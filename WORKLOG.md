@@ -1,3 +1,86 @@
+Dev. 6
+```
+field:
+  width: 2.0
+  height: 1.5
+  frame: field
+  corner_ids:
+  - 0
+  - 1
+  - 2
+  - 3
+  corner_xy:
+  - - -0.912
+    - -0.66
+  - - 0.91
+    - -0.661
+  - - 0.909
+    - 0.661
+  - - -0.907
+    - 0.661
+camera:
+  matrix:
+  - - 651.5796524112163
+    - 0.0
+    - 302.62939540859344
+  - - 0.0
+    - 651.4097890469794
+    - 224.6069209435527
+  - - 0.0
+    - 0.0
+    - 1.0
+  distortion:
+  - 0.013788489626779706
+  - 0.06817281575426508
+  - -0.006195010926522257
+  - -0.0013557643100851776
+  - -0.4290359579126479
+  image_size:
+  - 640
+  - 480
+tags:
+  dictionary: DICT_5X5_50
+  robot_id: 6
+  defender_id: null
+  robot_height: 0.155
+  mounting_yaw: -1.5708
+  offset_xy:
+  - -0.026
+  - -0.055
+ball:
+  lower:
+  - 145
+  - 141
+  - 136
+  upper:
+  - 155
+  - 255
+  - 255
+  min_area: 30.0
+  min_circularity: 0.45
+  radius: 0.05
+goal:
+  lower:
+  - 36
+  - 119
+  - 139
+  upper:
+  - 47
+  - 255
+  - 255
+  min_area: 20.0
+  min_circularity: 0.0
+  min_width: 0.25
+  max_width: 1.0
+limits:
+  robot_radius: 0.13
+  margin: 0.01
+  max_linear: 0.22
+  max_angular: 2.84
+  linear_accel: 0.4
+  angular_accel: 2.5
+```
+
 Dec. 4
 
 ```

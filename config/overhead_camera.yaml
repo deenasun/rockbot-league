@@ -7,8 +7,8 @@
     io_method: mmap
     frame_id: overhead_camera
     pixel_format: mjpeg2rgb
-    image_width: 640
-    image_height: 480
+    image_width: 1920
+    image_height: 1080
     camera_name: overhead
     autofocus: false
     autoexposure: true
