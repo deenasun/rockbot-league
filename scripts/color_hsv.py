@@ -1,26 +1,26 @@
-"""Pick the HSV color ranges for the ball and the goal patches, and check what the tracker sees.
+"""Pick the color ranges for the ball and the goal patches, and check what the tracker finds.
 
-Get a frame first: in rqt_image_view, use the save button while the camera is running.
-The project's .venv has OpenCV without window support, so clicking needs the workstation's
-own Python; the other modes work with any Python.
+Start from a frame of the field saved with the save button in rqt_image_view.
 
-1. Read colors by clicking (workstation Python):
-       /usr/bin/python3 scripts/color_hsv.py frame.png
-   Click several spots on ONE object (the ball, or both goal patches), then press any key.
+Pick a color by clicking on it:
+    python scripts/color_hsv.py frame.png
+Click several spots on one object: the ball, or both goal patches. Press any key or close the
+window to finish. It prints each spot's HSV values and a suggested range. Add --save ball or
+--save goal to write that range into config/field.local.yaml (or the file given with --config).
 
-   Or without a window:
-       python scripts/color_hsv.py frame.png --grid
-   writes frame_grid.png with pixel coordinates drawn on it. Read where the object is, then:
-       python scripts/color_hsv.py frame.png --at 312,240 305,251 320,236
+On a Mac, the .venv's OpenCV can open the window. On the lab workstation it can't, so run the
+script with the workstation's own Python there: /usr/bin/python3 scripts/color_hsv.py frame.png
 
-   Either way it prints each spot's HSV and a suggested range. Paste the range under
-   `ball:` or `goal:` in config/field.local.yaml. Run it once for the ball and once for the goal.
+Pick a color without a window:
+    python scripts/color_hsv.py frame.png --grid
+writes frame_grid.png with pixel coordinates drawn on it. Find the object, then sample it:
+    python scripts/color_hsv.py frame.png --at 312,240 305,251 320,236
 
-2. Check the result with the tracker's own detection (.venv Python):
-       python scripts/color_hsv.py frame.png --check config/field.local.yaml
-   Prints which ArUco tags it finds and how many ball and goal blobs match, and writes
-   frame_check.png with them marked. The tracker needs all four corner tags, the robot tag,
-   exactly one ball blob and exactly two goal blobs.
+Check what the tracker finds (needs the .venv):
+    python scripts/color_hsv.py frame.png --check config/field.local.yaml
+It lists the ArUco tags it finds and how many ball and goal shapes match, and writes
+frame_check.png with them marked. The tracker needs all four corner tags, the robot tag, exactly
+one ball and exactly two goal patches.
 """
 
 import argparse
@@ -31,7 +31,7 @@ import numpy as np
 
 PAD = np.array([5, 30, 30])  # how far to widen the range past the sampled values
 LIMITS = np.array([179, 255, 255])
-GRID = 50  # pixels between grid lines
+MAX_WINDOW_WIDTH = 1280  # shrink bigger images to fit on screen
 
 
 def sample(hsv, x, y):
@@ -44,40 +44,48 @@ def sample(hsv, x, y):
 def write_grid(image, path):
     out = image.copy()
     h, w = out.shape[:2]
-    for x in range(0, w, GRID):
+    step = 50 if w <= 800 else 100
+    size, thick = (0.35, 1) if w <= 800 else (0.8, 2)
+    for x in range(0, w, step):
         cv2.line(out, (x, 0), (x, h - 1), (255, 255, 255), 1)
-        cv2.putText(out, str(x), (x + 2, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
-    for y in range(GRID, h, GRID):
+        cv2.putText(out, str(x), (x + 2, int(30 * size)), 0, size, (255, 255, 255), thick)
+    for y in range(step, h, step):
         cv2.line(out, (0, y), (w - 1, y), (255, 255, 255), 1)
-        cv2.putText(out, str(y), (2, y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+        cv2.putText(out, str(y), (2, y - 3), 0, size, (255, 255, 255), thick)
     cv2.imwrite(str(path), out)
-    print(f"Wrote {path}. Grid lines are every {GRID} px; x across the top, y down the left side.")
+    print(f"Wrote {path}. Lines are every {step} px: x across the top, y down the left side.")
 
 
-def click(image, hsv):
+def click_opencv(image, hsv):
+    scale = min(1.0, MAX_WINDOW_WIDTH / image.shape[1])
+    shown = cv2.resize(image, None, fx=scale, fy=scale)
+    window = "click the object, then press any key"
+    cv2.imshow(window, shown)  # raises cv2.error if this OpenCV has no window support
     samples = []
 
     def on_click(event, x, y, *_):
         if event == cv2.EVENT_LBUTTONDOWN:
-            samples.append(sample(hsv, x, y))
-            cv2.circle(image, (x, y), 3, (0, 255, 0), -1)
-            cv2.imshow(window, image)
+            samples.append(sample(hsv, int(x / scale), int(y / scale)))
+            cv2.circle(shown, (x, y), 4, (0, 255, 0), -1)
+            cv2.imshow(window, shown)
 
-    window = "click the object, then press any key"
-    try:
-        cv2.imshow(window, image)
-    except cv2.error:
-        raise SystemExit(
-            "This OpenCV can't open windows. Run it with the workstation's Python instead:\n"
-            "  /usr/bin/python3 scripts/color_hsv.py IMAGE\n"
-            "or without a window: add --grid, then --at X,Y ..."
-        ) from None
     cv2.setMouseCallback(window, on_click)
     while cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) >= 1:
         if cv2.waitKey(50) != -1:
             break
     cv2.destroyAllWindows()
     return samples
+
+
+def click(image, hsv):
+    try:
+        return click_opencv(image, hsv)
+    except cv2.error:
+        raise SystemExit(
+            "This OpenCV can't open windows. On the lab workstation, use its own Python:\n"
+            "  /usr/bin/python3 scripts/color_hsv.py IMAGE\n"
+            "Or skip the window: add --grid, then --at X,Y ..."
+        ) from None
 
 
 def suggest(samples):
@@ -89,8 +97,22 @@ def suggest(samples):
     print(f"  lower: [{', '.join(map(str, lower))}]")
     print(f"  upper: [{', '.join(map(str, upper))}]")
     if samples[:, 0].max() - samples[:, 0].min() > 90:
-        print("  The hues span both ends of 0-179, so the color is red and wraps around 0.")
-        print("  Set lower hue above upper hue (e.g. lower 170, upper 10) instead.")
+        print("  The hues are at both ends of 0-179, so the color is red, which wraps around 0.")
+        print("  Set the lower hue above the upper hue instead, e.g. lower 170 and upper 10.")
+        return None
+    return lower, upper
+
+
+def save(config_path, key, lower, upper):
+    import yaml
+
+    if not config_path.exists():
+        raise SystemExit(f"{config_path} doesn't exist; run lab_setup.sh steps 3 and 4 first.")
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg[key]["lower"] = [int(v) for v in lower]
+    cfg[key]["upper"] = [int(v) for v in upper]
+    config_path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    print(f"Saved under {key}: in {config_path}.")
 
 
 def check(image, config_path, out_path):
@@ -101,48 +123,40 @@ def check(image, config_path, out_path):
     dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg["tags"]["dictionary"]))
     detector = cv2.aruco.ArucoDetector(dictionary)
     h, w = image.shape[:2]
-    if [w, h] != list(cfg["camera"]["image_size"]):
-        print(
-            f"PROBLEM: the frame is {w}x{h} but the calibration is for {cfg['camera']['image_size']}."
-        )
+    size = list(cfg["camera"]["image_size"])
+    if [w, h] != size:
+        print(f"PROBLEM: the frame is {w}x{h} but the calibration is for {size[0]}x{size[1]}.")
     if cfg["camera"]["matrix"] is None:
-        print("PROBLEM: no camera calibration in this config; the tracker won't run.")
-    else:  # the tracker works on the undistorted image
+        print("PROBLEM: this config has no camera calibration, so the tracker won't run.")
+    else:  # the tracker looks for everything in the undistorted image
         k = np.array(cfg["camera"]["matrix"], float)
         d = np.array(cfg["camera"]["distortion"], float)
-        edges = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
-        moved = np.linalg.norm(cv2.undistortPoints(edges[:, None], k, d, P=k)[:, 0] - edges, axis=1)
-        print(f"Undistortion moves the image corners by {moved.max():.0f} px.", end=" ")
-        if moved.max() > 0.025 * w:  # 15 px at 640 wide
-            print("PROBLEM: that's too much for this webcam; redo the camera calibration.")
-        else:
-            print("ok")
         _, raw_ids, _ = detector.detectMarkers(image)
+        raw = sorted(int(i) for i in raw_ids.ravel()) if raw_ids is not None else "none"
+        print(f"Tags found before undistorting: {raw}")
         image = cv2.undistort(image, k, d)
-        print(
-            f"Tags found before undistorting: {sorted(int(i) for i in raw_ids.ravel()) if raw_ids is not None else 'none'}"
-        )
     out = image.copy()
+    mark = max(1, w // 640)
 
     corners, ids, _ = detector.detectMarkers(image)
     found = set() if ids is None else {int(i) for i in ids.ravel()}
     if ids is not None:
         cv2.aruco.drawDetectedMarkers(out, corners, ids)
     wanted = {i: "corner" for i in cfg["field"]["corner_ids"]} | {cfg["tags"]["robot_id"]: "robot"}
-    print(f"ArUco tags found ({cfg['tags']['dictionary']}): {sorted(found) or 'none'}")
+    print(f"Tags found after undistorting ({cfg['tags']['dictionary']}): {sorted(found) or 'none'}")
     for tag_id, role in wanted.items():
         print(f"  {role} tag {tag_id}: {'found' if tag_id in found else 'MISSING'}")
 
     for key, need, color in (("ball", 1, (0, 255, 0)), ("goal", 2, (255, 0, 255))):
         blobs = color_blobs(image, ColorRange.from_dict(cfg[key]))
         verdict = "ok" if len(blobs) == need else f"PROBLEM: the tracker needs exactly {need}"
-        print(f"{key}: {len(blobs)} blob(s) match; {verdict}")
+        print(f"{key}: {len(blobs)} match(es); {verdict}")
         for b in blobs:
             x, y = map(int, b.center)
             print(f"  at ({x}, {y}), {b.area:.0f} px")
-            cv2.circle(out, (x, y), 12, color, 2)
-            cv2.putText(out, key, (x + 14, y), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
-    print("(The tracker also ignores blobs outside the field, so a match outside it is harmless.)")
+            cv2.circle(out, (x, y), 12 * mark, color, 2 * mark)
+            cv2.putText(out, key, (x + 14 * mark, y), 0, 0.4 * mark, color, mark)
+    print("(The tracker ignores matches outside the field, so those are harmless.)")
     cv2.imwrite(str(out_path), out)
     print(f"Wrote {out_path} with the tags, ball and goal matches marked.")
 
@@ -165,8 +179,12 @@ def main():
         "--at", nargs="+", type=point, metavar="X,Y", help="pixel coordinates to sample"
     )
     mode.add_argument(
-        "--check", type=Path, metavar="CONFIG", help="show what the tracker detects with CONFIG"
+        "--check", type=Path, metavar="CONFIG", help="show what the tracker finds with CONFIG"
     )
+    parser.add_argument(
+        "--save", choices=("ball", "goal"), help="write the suggested range into the config"
+    )
+    parser.add_argument("--config", type=Path, default=Path("config/field.local.yaml"))
     args = parser.parse_args()
 
     image = cv2.imread(str(args.image))
@@ -188,8 +206,11 @@ def main():
         samples = [sample(hsv, x, y) for x, y in args.at]
     else:
         samples = click(image, hsv)
-    if samples:
-        suggest(samples)
+    if not samples:
+        raise SystemExit("No spots picked.")
+    picked = suggest(samples)
+    if args.save and picked:
+        save(args.config, args.save, *picked)
 
 
 if __name__ == "__main__":

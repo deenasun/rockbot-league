@@ -9,8 +9,10 @@
 #   2  Camera settings: find the C922 and write config/overhead_camera.yaml
 #   3  Camera calibration: capture checkerboard images, then compute the calibration
 #   4  Field config: corner tag and robot tag measurements -> config/field.local.yaml
+#   5  Ball and goal colors: save a frame, click the ball and the goal patches, check the result
 #
-# Redo step 3 after changing the camera's resolution, focus or lens, and step 4 after moving a tag.
+# Redo step 3 after changing the camera's resolution, focus or lens, step 4 after moving a tag,
+# and step 5 when the lighting, the ball or the goal patches change.
 # Logs go to data/setup/<timestamp>/.
 set -eo pipefail
 set -m  # give each background process its own process group, so Ctrl-C reaches only this script
@@ -19,11 +21,11 @@ project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
 source "$project_root/scripts/lab_common.sh"
 
-case "${1:-}" in -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 steps=("$@")
-[[ ${#steps[@]} -gt 0 ]] || steps=(1 2 3 4)
+[[ ${#steps[@]} -gt 0 ]] || steps=(1 2 3 4 5)
 for s in "${steps[@]}"; do
-  [[ "$s" =~ ^[1-4]$ ]] || { echo "Unknown step '$s'; steps are 1 to 4 (see --help)." >&2; exit 2; }
+  [[ "$s" =~ ^[1-5]$ ]] || { echo "Unknown step '$s'; steps are 1 to 5 (see --help)." >&2; exit 2; }
 done
 
 local_config="$project_root/config/field.local.yaml"
@@ -128,14 +130,13 @@ setup_camera_settings() {
   ok "wrote config/overhead_camera.yaml: $dev, ${w}x${h} at $fps fps"
 }
 
-# ---------- 3. camera calibration ----------
-setup_calibration() {
-  step "3. Camera calibration"
+# start_capture DIR: starts the camera, the capture node (saving into DIR) and the image viewer.
+start_capture() {
   ros2 pkg executables usb_cam 2>/dev/null | grep -q usb_cam_node_exe || fail 'usb_cam is not installed (step 1).'
   echo '  Starting the camera, the capture node and the image viewer...'
   start_camera "$log_dir/camera.log"
   ros2 run rockbot_ros calibration_capture --ros-args \
-    -p image_topic:=/overhead/image_raw -p output_dir:="$project_root/data/calibration" \
+    -p image_topic:=/overhead/image_raw -p output_dir:="$1" \
     < /dev/null > "$log_dir/capture.log" 2>&1 &
   capture_pid=$!
   ros2 run rqt_image_view rqt_image_view /overhead/image_raw < /dev/null > "$log_dir/viewer.log" 2>&1 &
@@ -145,6 +146,25 @@ setup_calibration() {
     (( SECONDS < deadline )) || fail "The capture node didn't start; see $log_dir/capture.log"
     sleep 1
   done
+}
+
+# save_frame: saves the camera's current image and prints its path; prints nothing if it fails.
+save_frame() {
+  local out
+  out="$(ros2 service call /calibration_capture/save std_srvs/srv/Trigger '{}' 2>&1)" || true
+  grep -q 'success=True' <<< "$out" && sed -nE "s/.*message='([^']*)'.*/\1/p" <<< "$out"
+}
+
+stop_capture() {
+  stop_group "$viewer_pid" 'image viewer'; viewer_pid=""
+  stop_group "$capture_pid" 'capture node'; capture_pid=""
+  stop_group "$camera_pid" 'camera'; camera_pid=""
+}
+
+# ---------- 3. camera calibration ----------
+setup_calibration() {
+  step "3. Camera calibration"
+  start_capture "$project_root/data/calibration"
 
   cat <<EOF
 
@@ -154,18 +174,16 @@ setup_calibration() {
   Press ${bold}d${reset} when done, ${bold}q${reset} to abort.
 
 EOF
-  local count=0 key out saved capture_dir=""
+  local count=0 key saved capture_dir=""
   while true; do
     IFS= read -rsn1 key < /dev/tty
     case "$key" in
       '')
-        out="$(ros2 service call /calibration_capture/save std_srvs/srv/Trigger '{}' 2>&1)" || true
-        saved="$(sed -nE "s/.*message='([^']*)'.*/\1/p" <<< "$out")"
-        if grep -q 'success=True' <<< "$out"; then
+        if saved="$(save_frame)" && [[ -n "$saved" ]]; then
           count=$((count + 1)); capture_dir="$(dirname "$saved")"
           ok "saved image $count"
         else
-          warn "not saved: ${saved:-$out}"
+          warn "not saved; see $log_dir/capture.log"
         fi ;;
       d)
         if (( count >= 8 )) || confirm "Only $count images; the calibration needs at least 8 with a visible board. Finish anyway?"; then
@@ -174,9 +192,7 @@ EOF
       q) fail 'Calibration aborted.' ;;
     esac
   done
-  stop_group "$viewer_pid" 'image viewer'; viewer_pid=""
-  stop_group "$capture_pid" 'capture node'; capture_pid=""
-  stop_group "$camera_pid" 'camera'; camera_pid=""
+  stop_capture
   [[ -n "$capture_dir" ]] || fail 'No images were saved.'
 
   echo
@@ -208,7 +224,7 @@ setup_field() {
     - Field 2.0 m x 1.5 m between the inside faces of the walls.
     - Four corner tags from the 5x5 set (DICT_5X5_50), flat on the floor, one near each corner.
       No robot in view may carry a corner tag's ID.
-    - Two matte goal patches (blue by default), one under each goal post.
+    - Two matte goal patches, one under each goal post, in a color unlike the ball's.
 
 EOF
   confirm 'Ready to enter measurements?' || { warn 'skipped'; return 0; }
@@ -217,19 +233,63 @@ EOF
     || fail 'Fix the config and rerun: bash scripts/lab_setup.sh 4'
 }
 
+# ---------- 5. ball and goal colors ----------
+# pick_color KEY FRAME: click KEY's color in FRAME and save the range into the local config.
+pick_color() {
+  # The .venv's OpenCV can't open windows on Linux, so click with the workstation's own Python.
+  if /usr/bin/python3 scripts/color_hsv.py "$2" --save "$1" --config "$local_config"; then
+    ok "saved the $1 colors"
+  else
+    warn "couldn't pick the $1 colors with a window. Pick them without one:"
+    echo "    .venv/bin/python scripts/color_hsv.py $2 --grid"
+    echo "    .venv/bin/python scripts/color_hsv.py $2 --at X,Y X,Y X,Y --save $1"
+  fi
+}
+
+setup_colors() {
+  step "5. Ball and goal colors"
+  [[ -f "$local_config" ]] || fail 'config/field.local.yaml is missing; do steps 3 and 4 first.'
+  start_capture "$project_root/data/colors"
+  cat <<EOF
+
+  Put the ball on the field where the camera sees it, and leave both goal patches uncovered.
+  Check the viewer, then press ${bold}Enter${reset} to save a frame.
+
+EOF
+  local frame=""
+  until [[ -n "$frame" ]]; do
+    read -rs < /dev/tty
+    frame="$(save_frame)" || true
+    [[ -n "$frame" ]] || warn "not saved; see $log_dir/capture.log. Press Enter to try again."
+  done
+  ok "saved ${frame#"$project_root"/}"
+  stop_capture
+
+  echo
+  echo "  A window opens. Click 5 or more spots on the BALL: its bright side, its shadowed side and"
+  echo "  near its edge. Then press any key."
+  pick_color ball "$frame"
+  echo
+  echo "  The window opens again. Click 3 or more spots on EACH goal patch. Then press any key."
+  pick_color goal "$frame"
+
+  echo
+  .venv/bin/python scripts/color_hsv.py "$frame" --check "$local_config" | sed 's/^/  /'
+  echo "  The tracker needs exactly 1 ball and 2 goal patches. If not, rerun: bash scripts/lab_setup.sh 5"
+}
+
 for s in "${steps[@]}"; do
   case "$s" in
     1) setup_workstation ;;
     2) setup_camera_settings ;;
     3) setup_calibration ;;
     4) setup_field ;;
+    5) setup_colors ;;
   esac
 done
 
 step "Done"
 cat <<EOF
-  Still to do: set the ball and goal colors with scripts/color_hsv.py
-  (docs/lab-runbook.md, one-time setup, step 6).
   Check the measurements in the preview at the start of your first session:
     bash scripts/lab_session.sh ROBOT_NAME
   Drive the robot forward and confirm the reported heading points the way it moves.

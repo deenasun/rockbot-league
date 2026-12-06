@@ -91,7 +91,7 @@ def calibrate(args):
         raise ValueError("invalid checkerboard dimensions")
     grid = np.zeros((board[0] * board[1], 3), np.float32)
     grid[:, :2] = np.mgrid[0 : board[0], 0 : board[1]].T.reshape(-1, 2) * args.square
-    objects, corners, size = [], [], None
+    objects, corners, size, images = [], [], None, 0
     for path in sorted(Path(args.images).glob("*")):
         image = cv2.imread(str(path))
         if image is None:
@@ -101,24 +101,26 @@ def calibrate(args):
         if size is not None and size != current_size:
             raise ValueError("all calibration images must have the same resolution")
         size = current_size
+        images += 1
         ok, found = cv2.findChessboardCornersSB(gray, board)
         if ok:
             objects.append(grid.copy())
             corners.append(found)
     if len(corners) < 8:
         raise ValueError("need at least eight usable checkerboard images at varied positions/tilts")
-    # Fix k3 at 0: the overhead webcam has mild distortion, and with views that miss the image
-    # corners a free k3 fits the center well but warps the corners, where the field tags are.
-    rms, k, d, _, _ = cv2.calibrateCamera(
-        objects, corners, size, None, None, flags=cv2.CALIB_FIX_K3
-    )
+    rms, k, d, _, _ = cv2.calibrateCamera(objects, corners, size, None, None)
     cfg["camera"] = {
         "matrix": k.tolist(),
         "distortion": d.ravel().tolist(),
         "image_size": list(size),
     }
     Path(args.output).write_text(yaml.safe_dump(cfg, sort_keys=False))
-    return {"images_used": len(corners), "rms_pixels": rms, "output": args.output}
+    return {
+        "images_used": len(corners),
+        "images_without_board": images - len(corners),
+        "rms_pixels": rms,
+        "output": args.output,
+    }
 
 
 def main(argv=None):

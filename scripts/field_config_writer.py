@@ -1,6 +1,6 @@
 """Ask for the field and robot-tag measurements and write them into a field config.
 
-Run by scripts/lab_setup.sh (one-time setup steps 4 and 5 in docs/lab-runbook.md):
+Run by scripts/lab_setup.sh (one-time setup step 4 in docs/lab-runbook.md):
 
     .venv/bin/python scripts/field_config_writer.py config/field.local.yaml
 
