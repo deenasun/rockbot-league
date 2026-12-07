@@ -50,7 +50,7 @@ TAPE_WIDTH = 0.024
 CENTER_CIRCLE_RADIUS = 0.25
 GOAL_BOX_DEPTH = 0.25
 GOAL_BOX_WIDTH = 0.80
-TAG_CELLS = 6  # A 4x4 ArUco marker is 6 cells wide, counting its black border.
+TAG_CELLS = 7  # A 5x5 ArUco marker is 7 cells wide, counting its black border.
 TAG_QUIET_CELLS = 1  # White border on each side.
 TAG_CELL_PIXELS = 32
 

@@ -22,13 +22,14 @@ SAFETY_RADIUS = 0.13  # Circle around the axle containing the whole robot and it
 LIDAR_X = -0.032  # LiDAR center along the robot's x axis from the wheel axle (negative: behind it).
 WALL_MARGIN = 0.01
 
-# Where the ArUco markers sit in the simulation.
-TAG_DICTIONARY = "DICT_4X4_50"
+# Where the ArUco markers sit in the simulation. They match the lab: the 5x5 set of the robots'
+# "AR #N" plates, corner tags 0 to 3, and robot tags from the lab plates.
+TAG_DICTIONARY = "DICT_5X5_50"
 CORNER_TAG_IDS = (0, 1, 2, 3)
 CORNER_TAG_POSITIONS = np.array([[-0.92, -0.67], [0.92, -0.67], [0.92, 0.67], [-0.92, 0.67]])
 CORNER_TAG_SIZE = 0.10
-ROBOT_TAG_ID = 10
-DEFENDER_TAG_ID = 11
+ROBOT_TAG_ID = 6
+DEFENDER_TAG_ID = 5
 ROBOT_TAG_SIZE = 0.08
 ROBOT_TAG_HEIGHT = 0.21
 

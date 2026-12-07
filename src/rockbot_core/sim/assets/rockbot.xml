@@ -28,10 +28,10 @@
     <material name="tag_2" texture="tag_2" specular="0.05"/>
     <texture name="tag_3" type="2d" file="textures/aruco_3.png"/>
     <material name="tag_3" texture="tag_3" specular="0.05"/>
-    <texture name="tag_10" type="2d" file="textures/aruco_10.png"/>
-    <material name="tag_10" texture="tag_10" specular="0.05"/>
-    <texture name="tag_11" type="2d" file="textures/aruco_11.png"/>
-    <material name="tag_11" texture="tag_11" specular="0.05"/>
+    <texture name="tag_6" type="2d" file="textures/aruco_6.png"/>
+    <material name="tag_6" texture="tag_6" specular="0.05"/>
+    <texture name="tag_5" type="2d" file="textures/aruco_5.png"/>
+    <material name="tag_5" texture="tag_5" specular="0.05"/>
   </asset>
   <worldbody>
     <light name="key" type="directional" castshadow="true" pos="1 -1.6 3" dir="-0.25 0.42 -0.87" diffuse="0.7 0.68 0.64" specular="0.15 0.15 0.15"/>
@@ -43,10 +43,10 @@
     <geom name="wall_right" type="box" pos="0 -0.76 0.05" size="1.02 0.01 0.05" rgba="0.88 0.87 0.83 1" friction="0.3 0.005 0.0001"/>
     <geom name="wall_front_left" type="box" pos="1.01 0.485 0.05" size="0.01 0.285 0.05" rgba="0.88 0.87 0.83 1" friction="0.3 0.005 0.0001"/>
     <geom name="wall_front_right" type="box" pos="1.01 -0.485 0.05" size="0.01 0.285 0.05" rgba="0.88 0.87 0.83 1" friction="0.3 0.005 0.0001"/>
-    <geom name="tag_0" type="plane" size="0.0666667 0.0666667 0.05" pos="-0.92 -0.67 0.001" material="tag_0" contype="0" conaffinity="0" group="1"/>
-    <geom name="tag_1" type="plane" size="0.0666667 0.0666667 0.05" pos="0.92 -0.67 0.001" material="tag_1" contype="0" conaffinity="0" group="1"/>
-    <geom name="tag_2" type="plane" size="0.0666667 0.0666667 0.05" pos="0.92 0.67 0.001" material="tag_2" contype="0" conaffinity="0" group="1"/>
-    <geom name="tag_3" type="plane" size="0.0666667 0.0666667 0.05" pos="-0.92 0.67 0.001" material="tag_3" contype="0" conaffinity="0" group="1"/>
+    <geom name="tag_0" type="plane" size="0.0642857 0.0642857 0.05" pos="-0.92 -0.67 0.001" material="tag_0" contype="0" conaffinity="0" group="1"/>
+    <geom name="tag_1" type="plane" size="0.0642857 0.0642857 0.05" pos="0.92 -0.67 0.001" material="tag_1" contype="0" conaffinity="0" group="1"/>
+    <geom name="tag_2" type="plane" size="0.0642857 0.0642857 0.05" pos="0.92 0.67 0.001" material="tag_2" contype="0" conaffinity="0" group="1"/>
+    <geom name="tag_3" type="plane" size="0.0642857 0.0642857 0.05" pos="-0.92 0.67 0.001" material="tag_3" contype="0" conaffinity="0" group="1"/>
     <camera name="overhead" pos="0 0 2.25" xyaxes="1 0 0 0 1 0" fovy="43.3"/>
     <camera name="broadcast" pos="0.07 -2.45 1.55" xyaxes="0.999549 0.0300294 -0 -0.0166273 0.553452 0.832715" fovy="40"/>
     <camera name="goal" pos="2.05 0 1.05" xyaxes="0 1 -0 -0.551062 0 0.834465" fovy="47"/>
@@ -94,7 +94,7 @@
       <geom name="robot_lidar_base" type="box" size="0.035 0.045 0.009" pos="-0.032 0 0.1485" rgba="0.07 0.07 0.08 1" contype="0" conaffinity="0" group="1"/>
       <geom name="robot_lidar" type="cylinder" size="0.034 0.0175" pos="-0.032 0 0.175" rgba="0.16 0.16 0.17 1" contype="0" conaffinity="0" group="1"/>
       <geom type="cylinder" size="0.003" fromto="-0.012 0 0.1925 -0.012 0 0.207" rgba="0.72 0.72 0.74 1" contype="0" conaffinity="0" group="1"/>
-      <geom name="robot_tag" type="box" size="0.0533333 0.0533333 0.0015" pos="0 0 0.2085" euler="0 0 -1.5708" material="tag_10" contype="0" conaffinity="0" group="1"/>
+      <geom name="robot_tag" type="box" size="0.0514286 0.0514286 0.0015" pos="0 0 0.2085" euler="0 0 -1.5708" material="tag_6" contype="0" conaffinity="0" group="1"/>
       <site name="lidar" pos="-0.032 0 0.182" size="0.005" rgba="1 0 0 0"/>
       <site name="imu" pos="-0.032 0 0.078" size="0.005" rgba="0 1 0 0"/>
       <camera name="onboard" pos="0.045 0 0.125" fovy="48.8" xyaxes="0 -1 0 0.258819 0 0.965926"/>
@@ -146,7 +146,7 @@
       <geom name="defender_lidar_base" type="box" size="0.035 0.045 0.009" pos="-0.032 0 0.1485" rgba="0.07 0.07 0.08 1" contype="0" conaffinity="0" group="1"/>
       <geom name="defender_lidar" type="cylinder" size="0.034 0.0175" pos="-0.032 0 0.175" rgba="0.16 0.16 0.17 1" contype="0" conaffinity="0" group="1"/>
       <geom type="cylinder" size="0.003" fromto="-0.012 0 0.1925 -0.012 0 0.207" rgba="0.72 0.72 0.74 1" contype="0" conaffinity="0" group="1"/>
-      <geom name="defender_tag" type="box" size="0.0533333 0.0533333 0.0015" pos="0 0 0.2085" euler="0 0 -1.5708" material="tag_11" contype="0" conaffinity="0" group="1"/>
+      <geom name="defender_tag" type="box" size="0.0514286 0.0514286 0.0015" pos="0 0 0.2085" euler="0 0 -1.5708" material="tag_5" contype="0" conaffinity="0" group="1"/>
       <geom name="defender_left_tire" type="cylinder" size="0.033 0.009" pos="0 0.08 0.033" zaxis="0 1 0" group="3" rgba="0.05 0.05 0.05 1"/>
       <geom type="cylinder" size="0.033 0.009" pos="0 0.08 0.033" zaxis="0 1 0" rgba="0.05 0.05 0.05 1" contype="0" conaffinity="0" group="1"/>
       <geom type="cylinder" size="0.019 0.0095" pos="0 0.08 0.033" zaxis="0 1 0" rgba="0.55 0.56 0.58 1" contype="0" conaffinity="0" group="1"/>
