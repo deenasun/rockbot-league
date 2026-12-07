@@ -156,3 +156,20 @@ def test_geometric_fallback_can_reorient_when_already_near_ball():
     plan = GeometricPlanner(Limits()).plan(s)
     assert abs(plan.poses[0].theta - s.robot.theta) > 0.1
     assert validate_trajectory(plan, s, 10, Limits()) == ""
+
+
+def test_lidar_points_on_the_goal_frame_do_not_stop_a_push_but_others_do():
+    from rockbot_core.control import outside_goal
+
+    # robot 25 cm in front of the goal line at x 0.8, pushing straight at it; the scan sees both posts and the net behind them
+    s = state(pose=Pose2D(0.55, 0.0, 0.0))
+    goal_points = ((0.25, -0.3), (0.25, 0.3), (0.4, 0.0), (0.3, -0.2))  # robot frame: posts at the line, net behind
+    nav = Navigator(Limits())
+    assert nav.step(s, straight(s), Scan(10.0, goal_points), 10.0).reason == ""
+    # a box on the path in front of the goal line still stops it
+    nav = Navigator(Limits())
+    assert nav.step(s, straight(s), Scan(10.0, goal_points + ((0.12, 0.0),)), 10.0).reason.startswith("obstacle")
+    import numpy as np
+
+    kept = outside_goal(np.array(goal_points + ((0.12, 0.0),)), s.robot, s.goal, 0.08)
+    assert kept.tolist() == [[0.12, 0.0]]

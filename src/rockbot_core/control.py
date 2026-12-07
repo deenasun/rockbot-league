@@ -39,6 +39,30 @@ def fresh(stamp, now, timeout):
     return math.isfinite(stamp) and math.isfinite(now) and 0 <= now - stamp <= timeout
 
 
+def outside_goal(hits, robot, goal, margin):
+    """Drop LiDAR points that fall on the goal: its posts, legs and net, behind or within `margin` of the goal line and between the posts plus `margin`.
+
+    The goal's position is known from the field calibration, and the footprint checks already keep the robot off its frame. On Lemon (Dec 6) the LiDAR saw the real goal's frame as an obstacle and stopped every push about 25 cm short of the mouth.
+    """
+    if len(hits) == 0 or goal is None:
+        return hits
+    c, s = math.cos(robot.theta), math.sin(robot.theta)
+    field = np.column_stack(
+        [robot.x + c * hits[:, 0] - s * hits[:, 1], robot.y + s * hits[:, 0] + c * hits[:, 1]]
+    )
+    posts = np.asarray(goal, float)
+    center = posts.mean(axis=0)
+    tangent = posts[1] - posts[0]
+    half_width = np.linalg.norm(tangent) / 2
+    tangent = tangent / (2 * half_width)
+    normal = np.array([tangent[1], -tangent[0]])
+    if np.dot(normal, -center) > 0:
+        normal = -normal  # point from the field center into the goal
+    offset = field - center
+    on_goal = (offset @ normal > -margin) & (np.abs(offset @ tangent) < half_width + margin)
+    return hits[~on_goal]
+
+
 def checked_plan(propose, state, limits, fallback, name):
     """Check a planner's proposal and use `fallback` instead if the check fails.
 
@@ -178,6 +202,7 @@ class Navigator:
         if not np.isfinite(hits).all():
             return self._stop("nonfinite scan point", now)
         r = state.robot
+        hits = outside_goal(hits, r, state.goal, limits.goal_scan_margin)
         # Grow the robot's radius by the farthest it could have driven since the scan was taken, to stay on the safe side.
         inflation = limits.robot_radius + limits.margin + limits.max_linear * (now - scan.stamp)
         c, s = math.cos(r.theta), math.sin(r.theta)
