@@ -19,6 +19,7 @@ class PlannerNode(ConfiguredNode):
         hold_noise = self.declare_parameter("hold_noise", False).value
         candidates = self.declare_parameter("flow_candidates", 16).value
         recover = self.declare_parameter("stuck_recovery", True).value
+        finish = self.declare_parameter("finish_push", True).value
         if kind == "flow":
             import torch
 
@@ -33,6 +34,7 @@ class PlannerNode(ConfiguredNode):
                 hold_noise=hold_noise,
                 candidates=candidates,
                 recover=recover,
+                finish=finish,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

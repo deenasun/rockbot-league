@@ -11,6 +11,7 @@ from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
 from .push_model import rank
+from .finish import finish_poses, finished, hold_poses
 from .recovery import StuckRecovery, back_off_poses
 
 
@@ -25,6 +26,7 @@ class FlowPlanner:
         hold_noise=False,
         candidates=1,
         recover=False,
+        finish=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -39,6 +41,8 @@ class FlowPlanner:
         self.previous_poses = None
         # Back away from a ball that stays put against the robot's front, such as one pinned on a post (see recovery).
         self.recovery = StuckRecovery() if recover else None
+        # Push a held ball the last stretch into the goal and stop once all of it is a margin past the line (see finish).
+        self.finish = finish
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -58,6 +62,20 @@ class FlowPlanner:
                 self.previous_poses = None
                 return plan
             self.recovery.reset()  # backing up is blocked, so plan normally
+        if self.finish:
+            if finished(state.ball, state.goal):
+                poses, name = hold_poses(state.robot), "scored"
+            else:
+                poses, name = finish_poses(state.robot, state.ball, state.goal), "finish"
+            if poses is not None:
+                plan = Trajectory(
+                    state.stamp, state.robot, tuple(Pose2D(*p) for p in poses), planner=name, frame=state.frame
+                )
+                rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+                if not rejection:
+                    self.last_rejection = ""
+                    self.previous_poses = None
+                    return plan
         rejection = ""
         try:
             samples = np.asarray(self._sample_candidates(state), float)
