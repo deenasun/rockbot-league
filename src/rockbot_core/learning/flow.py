@@ -1,5 +1,6 @@
 """Run a trained checkpoint as a planner the navigator can use, and count how often it falls back to the geometric planner."""
 
+import math
 import time
 
 import numpy as np
@@ -11,8 +12,8 @@ from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
 from .push_model import rank
-from .finish import finish_poses, finished, hold_poses
-from .recovery import StuckRecovery, back_off_poses
+from .finish import at_line, finish_poses, finished, hold_poses
+from .recovery import BACK_SECONDS, StuckRecovery, back_off_poses
 
 
 class FlowPlanner:
@@ -43,6 +44,7 @@ class FlowPlanner:
         self.recovery = StuckRecovery() if recover else None
         # Push a held ball the last stretch into the goal and stop once all of it is a margin past the line (see finish).
         self.finish = finish
+        self.guard_until = -math.inf
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -63,10 +65,16 @@ class FlowPlanner:
                 return plan
             self.recovery.reset()  # backing up is blocked, so plan normally
         if self.finish:
-            if finished(state.ball, state.goal):
+            if state.stamp < self.guard_until:
+                poses, name = back_off_poses(state.robot), "guard"
+            elif finished(state.ball, state.goal):
                 poses, name = hold_poses(state.robot), "scored"
             else:
                 poses, name = finish_poses(state.robot, state.ball, state.goal), "finish"
+                if poses is None and at_line(state.robot, state.ball, state.goal):
+                    # no clean push in from here, and any turn would drag the ball out along the line, so back straight off and approach again
+                    poses, name = back_off_poses(state.robot), "guard"
+                    self.guard_until = state.stamp + BACK_SECONDS  # back off the full 20 cm, not just out of contact
             if poses is not None:
                 plan = Trajectory(
                     state.stamp, state.robot, tuple(Pose2D(*p) for p in poses), planner=name, frame=state.frame

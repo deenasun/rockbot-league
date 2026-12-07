@@ -1,4 +1,4 @@
-"""Finish a goal: once the robot has the ball near the mouth, push it in along a slow arc until the whole ball is FINISH_MARGIN past the line, then stop.
+"""Finish a goal: once the robot has the ball near the mouth, push it in along a slow arc until the whole ball is FINISH_MARGIN past the line, then stop. With the ball at the line and no clean push in, the planner backs straight off instead of turning (see at_line).
 
 The sim's expert aimed exactly where the whole ball has crossed (the line plus one ball radius) and braked the moment it got there, so flow-v1 learned to stop at the edge.
 On Lemon a centimeter of estimate error then reads as a ball on the line. This rule takes the last stretch away from the model and drives a margin past the edge.
@@ -16,9 +16,10 @@ FINISH_DEPTH = BALL_RADIUS + FINISH_MARGIN  # ball center depth past the line th
 STOP_DEPTH = FINISH_DEPTH + 0.01  # where the push stops, a centimeter past finished so estimate jitter does not restart it
 FINISH_RANGE = 0.20  # the rule can take over once the ball center is this close to the line; 2 s at FINISH_SPEED is 24 cm
 FINISH_SPEED = 0.12  # m/s, slow enough that the ball stays on the guide
-MAX_TURN_RATE = 1.2  # rad/s, the sharpest arc tried
+MAX_TURN_RATE = 1.2  # rad/s, the sharpest arc tried for a ball outside the V
+CARRIED_TURN_RATE = 0.6  # rad/s, the sharpest arc tried for a ball in the V; a turn drags the ball sideways
+V_CAPTURE = math.radians(30)  # a ball this close to the nose sits in the V guide (wings splayed 35 degrees) and moves with the robot
 PUSH_BEARING = math.radians(40)  # the rule only counts on pushing a ball this close to the nose; past 45 degrees a ball slid off the paper guide on Lemon
-TURN_FIRST = math.radians(15)  # a ball further off the nose than this also gets turn-in-place-first candidates
 POST_INSET = BALL_RADIUS + 0.03  # aim at least this far inside each post
 
 
@@ -59,22 +60,23 @@ def aim_point(ball, goal):
 def finish_poses(robot, ball, goal, dt=WAYPOINT_DT):
     """Return eight poses that finish the goal, or None if no slow arc is predicted to.
 
-    Each candidate drives at FINISH_SPEED along one constant arc, with the ball pushed as push_model pushes it: straight away from the robot's center, falling off past SLIP_BEARING.
-    Pushing a ball that rides off to one side moves it sideways and further off, so candidates may first turn in place for up to three waypoints to bring the ball onto the robot's nose. The robot stops where the ball reaches STOP_DEPTH,
-    with the last step cut short, and the remaining waypoints repeat that pose. Of the arcs that leave the ball finished, the one ending it closest to the aim point wins.
+    Each candidate drives at FINISH_SPEED along one constant arc. A ball sitting in the V guide (within V_CAPTURE of the nose) rides at the nose wherever the robot goes, so its arcs are gentle:
+    with the V on, any turn carries the ball sideways. A ball further off the nose is pushed as push_model pushes it, straight away from the robot's center.
+    An arc that would carry the ball outside the posts once it reaches the goal line is thrown out, because that is the swipe that took balls back out of the goal on Lemon (Dec 7).
+    The robot stops where the ball reaches STOP_DEPTH, with the last step cut short, and the remaining waypoints repeat that pose. Of the arcs that leave the ball finished, the one ending it closest to the aim point wins.
     """
     ball = np.asarray(ball, float)
     depth, along = depth_and_along(ball, goal)
     if not (-FINISH_RANGE <= depth < FINISH_DEPTH) or abs(along) > mouth(goal)[3] / 2:
         return None  # too far from the mouth, outside the posts, or already finished
+    if not against_front(robot, ball):
+        return None
     offset = ball - (robot.x, robot.y)
-    if np.linalg.norm(offset) > CONTACT + 0.04 or abs(wrap(math.atan2(offset[1], offset[0]) - robot.theta)) > SLIP_BEARING:
-        return None  # the ball is not against the robot's front
-    bearing = wrap(math.atan2(offset[1], offset[0]) - robot.theta)
+    carried = abs(wrap(math.atan2(offset[1], offset[0]) - robot.theta)) <= V_CAPTURE
+    rate = CARRIED_TURN_RATE if carried else MAX_TURN_RATE
     best, best_cost = None, math.inf
-    # turning first only helps a ball that rides off the nose, so a centered ball tries the arcs alone
-    for turns, w in [(k, float(w)) for k in (range(4) if abs(bearing) > TURN_FIRST else [0]) for w in np.linspace(-MAX_TURN_RATE, MAX_TURN_RATE, 9)]:
-        poses, end = _arc(robot, ball, goal, w, dt, turns, bearing / (turns * dt) if turns else 0.0)
+    for w in np.linspace(-rate, rate, 9):
+        poses, end = _arc(robot, ball, goal, float(w), dt, carried)
         if end is None or not finished(end, goal):
             continue
         cost = float(np.linalg.norm(end - aim_point(end, goal)))
@@ -83,38 +85,67 @@ def finish_poses(robot, ball, goal, dt=WAYPOINT_DT):
     return best
 
 
+def against_front(robot, ball):
+    """Return True if the ball touches the robot's front, within SLIP_BEARING of the nose."""
+    offset = np.asarray(ball, float) - (robot.x, robot.y)
+    bearing = wrap(math.atan2(offset[1], offset[0]) - robot.theta)
+    return np.linalg.norm(offset) <= CONTACT + 0.04 and abs(bearing) <= SLIP_BEARING
+
+
+def at_line(robot, ball, goal):
+    """Return True if the ball is against the robot's front and has reached the goal line between the posts.
+
+    From here, a turn would drag the ball along the line with the V guide, so the robot either finishes the push or backs straight out.
+    """
+    depth, along = depth_and_along(ball, goal)
+    return depth >= -BALL_RADIUS and abs(along) <= mouth(goal)[3] / 2 and against_front(robot, ball)
+
+
 def _toward(robot, ball):
     offset = np.asarray(ball, float) - (robot.x, robot.y)
     return offset / max(float(np.linalg.norm(offset)), 1e-9)
 
 
-def _arc(robot, ball, goal, w, dt, turns=0, turn_rate=0.0):
-    """Turn in place at turn_rate for `turns` waypoints, then drive one arc, pushing the ball, until it reaches STOP_DEPTH.
+def _arc(robot, ball, goal, w, dt, carried=False):
+    """Drive one arc, pushing the ball, until it reaches STOP_DEPTH.
 
-    Returns the poses and the ball's end, or None for the ball if it never reached STOP_DEPTH, for example because it slid off.
+    With `carried`, the ball rides at the robot's nose, as in the V guide. Returns the poses and the ball's end, or None for the ball if it never reached STOP_DEPTH (for example because it slid off)
+    or would have crossed the line outside the posts.
     """
     pose, poses, stopped = robot, [], False
+    lane = mouth(goal)[3] / 2 - BALL_RADIUS  # how far from the goal's center the ball's center may be as it crosses the line
     # nudge the ball onto the contact circle so a ball estimated a hair short of it still counts as touching
-    ball = np.array([robot.x, robot.y]) + _toward(robot, ball) * (CONTACT - 1e-3)
-    for k in range(8):
-        v, rate = (0.0, turn_rate) if k < turns else (FINISH_SPEED, w)
+    reach = CONTACT - 1e-3
+    ball = np.array([robot.x, robot.y]) + _toward(robot, ball) * reach
+    for _ in range(8):
         for _ in range(SUBSTEPS if not stopped else 0):
-            nxt = integrate(pose, v, rate, dt / SUBSTEPS)
-            off = ball - (nxt.x, nxt.y)
-            if abs(wrap(math.atan2(off[1], off[0]) - nxt.theta)) > PUSH_BEARING:
-                pushed = ball  # too far off the nose to push; the robot slides past it
+            nxt = integrate(pose, FINISH_SPEED, w, dt / SUBSTEPS)
+            if carried:
+                pushed = carry(nxt, (reach, 0.0))
             else:
-                pushed, _ = push(nxt, ball)  # a ball the robot is not pressing (turning in place) stays put
-            before, after = depth_and_along(ball, goal)[0], depth_and_along(pushed, goal)[0]
+                off = ball - (nxt.x, nxt.y)
+                if abs(wrap(math.atan2(off[1], off[0]) - nxt.theta)) > PUSH_BEARING:
+                    pushed = ball  # too far off the nose to push; the robot slides past it
+                else:
+                    pushed, _ = push(nxt, ball)
+            (before, _), (after, side) = depth_and_along(ball, goal), depth_and_along(pushed, goal)
+            if after >= -BALL_RADIUS and abs(side) > lane:
+                return poses, None  # the ball would hit a post or be dragged out along the line
             if after >= STOP_DEPTH:
                 # cut this substep short so the ball stops at STOP_DEPTH instead of running into the net
                 fraction = (STOP_DEPTH - before) / max(after - before, 1e-9)
-                pose = integrate(pose, v * fraction, rate * fraction, dt / SUBSTEPS)
+                pose = integrate(pose, FINISH_SPEED * fraction, w * fraction, dt / SUBSTEPS)
                 ball, stopped = ball + (pushed - ball) * fraction, True
                 break
             pose, ball = nxt, pushed
         poses.append((pose.x, pose.y, pose.theta))
     return np.array(poses), (ball if stopped else None)
+
+
+def carry(pose, held):
+    """Where a ball held at `held` in the robot's frame sits in the field when the robot is at `pose`."""
+    c, s = math.cos(pose.theta), math.sin(pose.theta)
+    return np.array([pose.x + c * held[0] - s * held[1], pose.y + s * held[0] + c * held[1]])
 
 
 def should_finish(robot, ball, goal):

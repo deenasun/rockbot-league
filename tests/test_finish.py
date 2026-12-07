@@ -7,6 +7,9 @@ from rockbot_core.learning.finish import (
     CONTACT,
     FINISH_DEPTH,
     STOP_DEPTH,
+    V_CAPTURE,
+    at_line,
+    carry,
     depth_and_along,
     finish_poses,
     finished,
@@ -24,6 +27,10 @@ def held(robot, bearing=0.0):
 
 
 def end_of(robot, ball, poses):
+    """Where the ball ends: at the nose if it sits in the V guide, otherwise as the push model pushes it."""
+    offset = np.asarray(ball) - (robot.x, robot.y)
+    if abs(math.atan2(offset[1], offset[0]) - robot.theta) <= V_CAPTURE:
+        return carry(Pose2D(*poses[-1]), (CONTACT, 0.0))
     end, _, _, _ = predict_ball(robot, [Pose2D(*p) for p in poses], ball, 0.25)
     return end
 
@@ -47,9 +54,9 @@ def test_the_push_ends_with_the_whole_ball_three_centimeters_past_the_line_and_s
     assert np.allclose(poses[-1], poses[-2])  # it stops: the last waypoints repeat the same pose
 
 
-def test_a_ball_riding_off_to_one_side_is_still_finished():
+def test_a_ball_riding_off_to_one_side_of_the_v_is_still_finished():
     robot = Pose2D(0.8, -0.05, 0.0)
-    ball = held(robot, math.radians(30))
+    ball = held(robot, math.radians(25))
     poses = finish_poses(robot, ball, GOAL)
     assert poses is not None
     assert finished(end_of(robot, ball, poses), GOAL)
@@ -73,3 +80,22 @@ def test_it_leaves_the_ball_to_the_model_when_no_slow_push_finishes_it():
     assert not should_finish(sideways, held(sideways), GOAL)  # headed along the line, not into the goal
     done = Pose2D(1.0 + FINISH_DEPTH - CONTACT, 0.0, 0.0)
     assert not should_finish(done, held(done), GOAL)  # already finished
+
+
+def test_no_push_drags_the_ball_along_the_line_past_a_post():
+    # robot coming in steeply near the right post: any arc that finishes would carry the ball outside the post
+    robot = Pose2D(0.9, -0.3, math.radians(60))
+    ball = held(robot)
+    poses = finish_poses(robot, ball, GOAL)
+    if poses is not None:
+        end = end_of(robot, ball, poses)
+        assert abs(depth_and_along(end, GOAL)[1]) <= 0.2 - BALL_RADIUS
+
+
+def test_a_ball_at_the_line_against_the_front_counts_as_at_the_line():
+    robot = Pose2D(1.0 - CONTACT, 0.0, 0.0)
+    assert at_line(robot, held(robot), GOAL)
+    away = Pose2D(0.5, 0.0, 0.0)
+    assert not at_line(away, (1.0, 0.0), GOAL)  # the robot is not touching it
+    early = Pose2D(0.6, 0.0, 0.0)
+    assert not at_line(early, held(early), GOAL)  # still well short of the line

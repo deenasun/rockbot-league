@@ -100,6 +100,7 @@ Press `m` in Terminal 1 to restart with motion on. It refuses while teleop or an
 | space | Emergency stop. It takes a second or two. |
 | `g` | Resume after an emergency stop |
 | `m` / `p` | Restart with motion on / in preview |
+| `t` | Keyboard teleop in this terminal: it switches to preview first, then `w`/`x` speed up and slow down, `a`/`d` turn, `s` stops. Ctrl-C ends teleop; press `m` to hand back to the planner. |
 | `r` | Re-measure the field and goal (after moving the camera, a tag or the goal) |
 | `s` | Print the state, planner status and navigator status once |
 | `q` | Quit. The robot gets a zero command first, then the camera and base stop. |
@@ -111,10 +112,11 @@ The planner status starts with what is driving:
 | `flow` | The flow model's best of 16 sampled plans, ranked by where a simple push model says each sends the ball. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
+| `guard` | The ball reached the goal line on the robot's front, but no push in stays between the posts. Turning would drag the ball back out with the V guide, so the robot backs straight off 20 cm and tries again. |
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 
-To turn one of these off, add it after the `--`: `finish_push:=false`, `stuck_recovery:=false` or `flow_candidates:=1`.
+To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored` and `guard`), `stuck_recovery:=false` or `flow_candidates:=1`.
 
 ## When something goes wrong
 
