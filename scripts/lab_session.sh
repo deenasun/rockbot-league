@@ -9,6 +9,7 @@
 #
 #   space  emergency stop          g  resume after an emergency stop
 #   m      restart with motion ON  p  restart in preview (motion off)
+#   t      keyboard teleop in this terminal (switches to preview first); Ctrl-C returns to these keys
 #   r      reset field/goal calibration
 #   s      print /rockbot/state, planner and navigator status once
 #   q      quit (stops bringup first so the navigator sends a zero command)
@@ -221,6 +222,24 @@ estop() {  # estop true|false
   ros2 service call /rockbot/emergency_stop std_srvs/srv/SetBool "{data: $1}" 2>&1 | tail -n1
 }
 
+teleop() {  # drive by keyboard in this terminal; bringup goes to preview first so the navigator sends nothing
+  if ! ros2 pkg executables turtlebot3_teleop 2>/dev/null | grep -q teleop_keyboard; then
+    warn 'turtlebot3_teleop is not installed: sudo apt install ros-humble-turtlebot3-teleop'; return
+  fi
+  if [[ "$motion" == true ]]; then
+    echo 'Switching bringup to preview for teleop...'; stop_group "$bringup_pid" bringup; start_bringup false
+  fi
+  stop_group "$tail_pid" 'log view' > /dev/null; tail_pid=""
+  echo "${bold}Teleop:${reset} w/x faster/slower, a/d turn, s stop. ${bold}Ctrl-C${reset} ends teleop and returns to these keys."
+  trap ':' INT   # Ctrl-C ends teleop, not this script; a no-op trap, not '', so teleop itself still gets SIGINT
+  stty sane < /dev/tty
+  TURTLEBOT3_MODEL=burger ros2 run turtlebot3_teleop teleop_keyboard < /dev/tty || true
+  trap 'exit 130' INT
+  tail -n 0 -f "$(ls -t "$session_dir"/bringup-*.log | head -1)" &
+  tail_pid=$!
+  echo "${green}${bold}>>> Teleop off. Still in preview: press m to drive with the planner again. <<<${reset}"
+}
+
 print_status() {
   for t in /rockbot/state /rockbot/planner_status /rockbot/navigation_status; do
     echo "${bold}--- $t ---${reset}"
@@ -232,7 +251,7 @@ step "Bringup"
 start_bringup "$motion"
 cat <<EOF
 
-${bold}Keys:${reset} space=EMERGENCY STOP  g=resume  m=motion on  p=preview  r=reset calibration  s=status  q=quit
+${bold}Keys:${reset} space=EMERGENCY STOP  g=resume  m=motion on  p=preview  t=teleop  r=reset calibration  s=status  q=quit
 Preview checklist (runbook "Every session" step 4): positions within ~1 cm, heading CCW-positive,
 covering the robot tag stops candidate commands within 0.75 s, covering the ball within 0.4 s.
 
@@ -247,6 +266,7 @@ while true; do
     g)   echo 'Resuming'; estop false ;;
     m)   echo 'Restarting bringup with motion ON...'; stop_group "$bringup_pid" bringup; start_bringup true ;;
     p)   echo 'Restarting bringup in preview...'; stop_group "$bringup_pid" bringup; start_bringup false ;;
+    t)   teleop ;;
     r)   ros2 service call /rockbot/reset_calibration std_srvs/srv/Trigger '{}' 2>&1 | tail -n1 ;;
     s)   print_status ;;
     q)   exit 0 ;;
