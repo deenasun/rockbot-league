@@ -56,7 +56,13 @@ When a learned plan fails the navigator's checks, the geometric planner supplies
 
 ## Use the robot in the lab
 
-Follow [the lab runbook](docs/lab-runbook.md) to set up the workstation, calibrate the camera and start the ROS nodes. By default, the navigator shows the commands it would send without sending them to the robot. Enable movement after checking the camera measurements and proposed commands.
+Follow [the lab runbook](docs/lab-runbook.md) top to bottom: a one-time setup (`scripts/lab_setup.sh`), then three terminals each session, with `scripts/lab_session.sh` doing the checks and starting the camera and nodes. Everything starts in preview, where the navigator shows the commands it would send without sending them; press `m` to drive once the positions and proposed commands look right.
+
+On the robot, the flow planner gets three additions the sim did not need:
+
+- **Best of 16.** Each replan samples 16 plans and tries them in the order a simple push model ranks them, by how close each would leave the ball to the goal.
+- **Back-off.** A ball pinned against a goal post for 3 s makes the robot back up 20 cm and try again.
+- **Finish push.** The expert the model copied braked the moment the whole ball crossed the line, so the model stops at the edge. Within 20 cm of the line, a held ball is pushed until all of it is 3 cm past, and then the robot holds still.
 
 ## Simulate, record and train
 
@@ -64,7 +70,7 @@ Follow [the lab runbook](docs/lab-runbook.md) to set up the workstation, calibra
 - [Data and training](docs/data-and-training.md) covers recording attempts on the real robot, adding them to a dataset, fine-tuning or retraining a checkpoint, and the final 20-start evaluation.
 - [The viewer](viewer/README.md) is a Mac app for watching and driving the simulation, replaying episodes and browsing training runs.
 
-No trained checkpoint is included in the repository.
+The trained checkpoints `flow-v1.pt` and `mse-v1.pt` are on the `sim-flow-policy` branch under `models/`; the runbook shows how to copy `flow-v1.pt` into a checkout of `main`.
 
 ## Find the code
 

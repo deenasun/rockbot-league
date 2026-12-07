@@ -111,15 +111,13 @@ rockbot benchmark checkpoints/team-flow.pt --config config/field.local.yaml
 
 The benchmark reports the median planning time (`p50`), the time below which 95% of calls finish (`p95`), the longest call, and how many calls exceed the 200 ms planning budget. It also reports the fallback fraction. If that fraction is high, fast planning does not show that the learned model is useful. Repeat the measurement on the lab PC while the camera and ROS nodes are running.
 
-To drive with the model through ROS, install the inference dependency in the lab venv and copy over the checkpoint, which may be a `.pt` file or a run folder. Start with movement disabled:
+To drive with the model, follow [the lab runbook](lab-runbook.md); its session command loads `models/flow-v1.pt`. For another checkpoint, which may be a `.pt` file or a run folder, change the `checkpoint:=` argument:
 
 ```bash
-.venv/bin/python -m pip install -e '.[lab,learning]'
-ros2 launch rockbot_ros bringup.launch.py config:="$PWD/config/field.local.yaml" \
-  planner_kind:=flow checkpoint:="$PWD/checkpoints/team-flow.pt"
+bash scripts/lab_session.sh lemon -- planner_kind:=flow checkpoint:="$PWD/checkpoints/team-flow.pt"
 ```
 
-Loading checks that the checkpoint was trained on the same input and output definitions. `/rockbot/planner_status` reports planning time, the reason for the last rejected plan and the fallback count. The navigator checks every plan, learned or not, before driving.
+Loading checks that the checkpoint was trained on the same input and output definitions. `/rockbot/planner_status` reports which planner drove, the planning time, the reason for the last rejected plan and the fallback count. The navigator checks every plan, learned or not, before driving. The flow planner's robot-only additions (`flow_candidates`, `stuck_recovery`, `finish_push`) are launch arguments too; the runbook lists them.
 
 ## Evaluate the final 20 starting positions
 
