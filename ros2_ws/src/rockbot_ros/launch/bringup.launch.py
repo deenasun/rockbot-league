@@ -20,6 +20,9 @@ def generate_launch_description():
         "enable_motion": "false",
         "planner_kind": "geometric",
         "checkpoint": "",
+        "flow_candidates": "16",
+        "stuck_recovery": "true",
+        "finish_push": "true",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
     }
@@ -38,6 +41,10 @@ def generate_launch_description():
         "planner": {
             "planner_kind": LaunchConfiguration("planner_kind"),
             "checkpoint": LaunchConfiguration("checkpoint"),
+            # flow planner only: how many plans to sample and rank, backing off a ball pinned on a post, and pushing a held ball all the way in
+            "flow_candidates": ParameterValue(LaunchConfiguration("flow_candidates"), value_type=int),
+            "stuck_recovery": ParameterValue(LaunchConfiguration("stuck_recovery"), value_type=bool),
+            "finish_push": ParameterValue(LaunchConfiguration("finish_push"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),
