@@ -40,11 +40,35 @@ wait_for_topic() {  # wait_for_topic TOPIC TOTAL_SECONDS
   return 1
 }
 
-# start_camera LOGFILE: starts the overhead camera in the background and sets camera_pid.
+# start_camera LOGFILE: starts the overhead camera in the background, sets camera_pid, then applies
+# config/overhead_camera_controls.txt.
 start_camera() {
+  # A usb_cam left over from an earlier session holds the device and makes the new one exit.
+  # pkill exits 1 when nothing matches; as the left side of && that does not trip set -e. -u keeps it to your own processes.
+  local stale=false
+  pkill -u "$USER" -f 'ros2 run usb_cam' && stale=true
+  pkill -u "$USER" -f usb_cam_node_exe && stale=true
+  if $stale; then
+    warn 'stopped a usb_cam left running from an earlier session'
+    sleep 1
+  fi
   ros2 run usb_cam usb_cam_node_exe --ros-args \
     --params-file "$project_root/config/overhead_camera.yaml" -r __ns:=/overhead \
     < /dev/null > "$1" 2>&1 &
   camera_pid=$!
   wait_for_topic /overhead/image_raw 20 || fail "No images on /overhead/image_raw. See $1"
+  apply_camera_controls
+}
+
+# apply_camera_controls: set each control=value line of config/overhead_camera_controls.txt on the camera.
+apply_camera_controls() {
+  local controls device line
+  controls="$project_root/config/overhead_camera_controls.txt"
+  [[ -f "$controls" ]] || return 0
+  device="$(awk '/video_device:/{print $2; exit}' "$project_root/config/overhead_camera.yaml")"
+  while read -r line; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    v4l2-ctl -d "$device" --set-ctrl="$line" 2>/dev/null || warn "could not set $line on $device"
+  done < "$controls"
+  ok "camera controls: $(grep -v '^#' "$controls" | grep . | paste -sd ' ')"
 }

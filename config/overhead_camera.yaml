@@ -11,5 +11,5 @@
     image_height: 1080
     camera_name: overhead
     autofocus: false
-    autoexposure: true
+    autoexposure: false  # exposure is fixed by config/overhead_camera_controls.txt after the camera starts
     auto_white_balance: true

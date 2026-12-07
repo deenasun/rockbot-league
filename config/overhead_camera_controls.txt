@@ -1,0 +1,6 @@
+# V4L2 controls applied to the overhead camera every time lab_session.sh or lab_setup.sh starts it, after usb_cam has opened it.
+# usb_cam sets exposure itself when it starts, so a v4l2-ctl run before that is lost. One control=value per line.
+# Fixed exposure keeps the tags from flickering under the lab lights (Dec 6). Raise exposure_time_absolute if the frame is too dark.
+auto_exposure=1
+gain=128
+exposure_time_absolute=150
