@@ -27,6 +27,7 @@ def generate_launch_description():
         "side_margin": "false",
         "realign": "true",
         "geometric_approach": "false",
+        "corner_push": "false",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
     }
@@ -53,6 +54,7 @@ def generate_launch_description():
             "side_margin": ParameterValue(LaunchConfiguration("side_margin"), value_type=bool),
             "realign": ParameterValue(LaunchConfiguration("realign"), value_type=bool),
             "geometric_approach": ParameterValue(LaunchConfiguration("geometric_approach"), value_type=bool),
+            "corner_push": ParameterValue(LaunchConfiguration("corner_push"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),

@@ -24,6 +24,7 @@ class PlannerNode(ConfiguredNode):
         clearing = self.declare_parameter("side_margin", False).value
         realign = self.declare_parameter("realign", True).value
         approach = self.declare_parameter("geometric_approach", False).value
+        corner = self.declare_parameter("corner_push", False).value
         if kind == "flow":
             import torch
 
@@ -43,6 +44,7 @@ class PlannerNode(ConfiguredNode):
                 clearing=clearing,
                 realign=realign,
                 approach=approach,
+                corner=corner,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

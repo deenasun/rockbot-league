@@ -192,3 +192,19 @@ def test_lidar_points_on_the_walls_do_not_freeze_a_robot_in_a_corner():
     # a box in the field right in front of it still stops it
     nav = Navigator(Limits())
     assert nav.step(s, ahead, Scan(10.0, walls + ((0.12, 0.0),)), 10.0).reason.startswith("obstacle")
+
+
+def test_a_ball_too_close_to_the_far_line_for_a_straight_push_gets_an_angled_push():
+    import numpy as np
+
+    # IMG_1306: the ball 20 cm from the far line; the point 28 cm behind it, straight away from the goal, is off the field
+    limits = Limits()
+    planner = GeometricPlanner(limits)
+    s = State(10.0, Pose2D(-0.5, 0.3, 0.0), (-0.8, 0.2), (0.0, 0.0), ((0.8, -0.3), (0.8, 0.3)))
+    u, turn, _ = planner.push_direction(s, np.array(s.ball), np.array([1.0, 0.0]))
+    assert turn != 0.0 and u[0] > 0.1 and u[1] < 0  # still pushes it up the field, at an angle, toward the middle
+    plan = planner.plan(s)
+    assert plan.planner != "geometric:staging_outside_field"
+    assert validate_trajectory(plan, s, 10.0, limits) == ""
+    # a ball in the open needs no angle
+    assert planner.push_direction(s, np.array([0.0, 0.0]), np.array([1.0, 0.0]))[1] == 0.0

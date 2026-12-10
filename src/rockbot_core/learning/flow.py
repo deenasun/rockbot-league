@@ -39,6 +39,7 @@ class FlowPlanner:
         clearing=False,
         realign=False,
         approach=False,
+        corner=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -68,6 +69,8 @@ class FlowPlanner:
         # Get behind the ball with the geometric planner when the robot is on the goal side of it (see _approach).
         self.approach = approach
         self.approaching = False
+        # Push a ball that sits too close to a line for a straight push at an angle first (see _corner).
+        self.corner = corner
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -114,6 +117,10 @@ class FlowPlanner:
                     return plan
         if self.approach:
             plan = self._approach(state)
+            if plan is not None:
+                return plan
+        if self.corner:
+            plan = self._corner(state)
             if plan is not None:
                 return plan
         if carrying(state.robot, state.ball):
@@ -163,6 +170,29 @@ class FlowPlanner:
         self.fallbacks += 1
         self.previous_poses = None
         return self.fallback.plan(state)
+
+    def _corner(self, state):
+        """Use the geometric planner's angled push when the ball is too close to a line for the robot to get behind it toward the goal; return None otherwise.
+
+        On Lemon (Dec 9, IMG_1306) the flow model circled a ball 20 cm from the far line for 45 s. The geometric planner pushes it off the line at an angle,
+        and once there is room behind it for a straight push at the goal, the flow model plans again.
+        """
+        ball = np.asarray(state.ball, float)
+        aim = np.mean(np.asarray(state.goal, float), axis=0)
+        toward = aim - ball
+        if np.linalg.norm(toward) < 1e-6:
+            return None
+        _, turn, _ = self.fallback.push_direction(state, ball, toward / np.linalg.norm(toward))
+        if turn == 0.0:
+            return None
+        plan = self.fallback.plan(state)
+        if not plan.planner.startswith(("geometric:approach", "geometric:align", "geometric:push")):
+            return None  # no route either: let the flow model try
+        if validate_trajectory(plan, state, state.stamp, self.limits):
+            return None
+        self.last_rejection = ""
+        self.previous_poses = None
+        return replace(plan, planner="corner:" + plan.planner.split(":")[1])
 
     def _approach(self, state):
         """Use the geometric planner to get behind the ball when the robot is on the goal side of it; return None to let the flow model plan.

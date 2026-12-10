@@ -4,9 +4,14 @@ import math
 
 import numpy as np
 
+from .field import inside_field
 from .geometry import integrate, wrap
 from .motion.diff_drive import saturate
 from .types import Pose2D, Trajectory
+
+
+PUSH_TURNS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.2, 1.35, 1.45)  # radians off the straight-at-goal push, tried in order, each both ways
+CRAMPED_STAGING = 0.2  # meters behind the ball to line up from when the usual staging distance does not fit; the ball touches the robot at about 0.155
 
 
 class GeometricPlanner:
@@ -41,10 +46,13 @@ class GeometricPlanner:
         distance = np.linalg.norm(delta)
         if distance < 0.03:
             return self._hold(state, "at_goal")
-        u = delta / distance
-        behind = ball - self.staging_distance * u
-        if not self.limits.contains(Pose2D(*behind, 0), state.goal):
+        u, turn, staging = self.push_direction(state, ball, delta / distance)
+        if u is None:
             return self._hold(state, "staging_outside_field")
+        if turn:
+            # no room behind the ball for a push straight at the goal: push it off the line at an angle first, toward a point along that angle
+            goal = ball + u * max(distance, 0.4)
+        behind = ball - staging * u
         p = state.robot
         poses = []
         phase = "approach"
@@ -115,6 +123,32 @@ class GeometricPlanner:
         return Trajectory(
             state.stamp, state.robot, tuple(poses), planner=f"geometric:{phase}", frame=state.frame
         )
+
+    def push_direction(self, state, ball, toward_goal):
+        """The push direction closest to `toward_goal` that leaves room for the robot behind the ball and keeps the ball inside the lines, how far it turns from it, and the staging distance.
+
+        A ball within about 30 cm of a line leaves no room for the robot directly behind it, and on Lemon (Dec 9, IMG_1306) the robot circled such a ball for 45 s.
+        Pushing it at an angle, toward the middle of the field first, moves it off the line, after which a straight push toward the goal fits. In a cramped spot the
+        robot stages closer, CRAMPED_STAGING behind the ball. Returns (None, None, None) if nothing works.
+        """
+        c0, s0 = toward_goal
+        # turn toward the field's center line first, so the ball moves away from the nearer side line
+        sign = 1.0 if (c0 * -ball[1] - s0 * -ball[0]) >= 0 else -1.0
+        for staging in (self.staging_distance, CRAMPED_STAGING):
+            for turn in PUSH_TURNS:
+                for direction in ((1.0, -1.0) if turn else (1.0,)):
+                    angle = sign * direction * turn
+                    c, s = math.cos(angle), math.sin(angle)
+                    u = np.array([c * c0 - s * s0, s * c0 + c * s0])
+                    if not self.limits.contains(Pose2D(*(ball - staging * u), 0), state.goal):
+                        continue
+                    if turn and not all(
+                        inside_field(ball + u * d, self.ball_radius, state.goal, length=self.limits.field_width, width=self.limits.field_height)
+                        for d in (0.1, 0.2, 0.3)
+                    ):
+                        continue  # this angle would push the ball out of bounds
+                    return u, angle, staging
+        return None, None, None
 
     @staticmethod
     def _hold(state, reason):
