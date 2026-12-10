@@ -56,7 +56,7 @@ ssh-copy-id lemon@lemon      # optional: lets lab_session.sh start the robot bas
 
 ### 4. The front camera (optional)
 
-The C922 on the robot's front sees the ball from inside the V. With it, the tracker measures where the ball sits relative to the robot's nose directly, rather than as the difference of two overhead estimates. Without it nothing changes.
+The C922 on the robot's front sees the ball from inside the V. With it, the tracker measures where the ball sits relative to the robot's nose directly, rather than as the difference of two overhead estimates, and the robot backs up as soon as the ball slips out of the V. Without it nothing changes. In the sim, with the tag 2.5 cm and 4 degrees off and the ball hidden behind the robot while it pushes, it scored 14 of 25 starts compared with 11 without it, and halved the time the ball sat beside the robot.
 
 1. **Where it plugs in.** On the robot: install `usb_cam` there once (`ssh lemon@lemon`, then `sudo apt install ros-humble-usb-cam`) and run `ssh-copy-id lemon@lemon`, and the session starts the camera over SSH. On the workstation: find its device with `v4l2-ctl --list-devices`. Either way it streams 320x180 at 15 fps (`config/front_camera.yaml`).
 2. **Measure the mounting.** With a ruler, measure the lens from the middle of the wheel axle and put it in `front_camera.position` in `config/field.local.yaml` as `[forward, left, height]` in meters. Set `ball.radius` to half the ball's diameter; a pickleball's is about 0.037.
@@ -141,6 +141,7 @@ The planner status starts with what is driving:
 | --- | --- |
 | `flow` | The flow model's best of 16 sampled plans, ranked by where a simple push model says each sends the ball, favoring plans close to the previous one. A plan that would push the ball out of bounds is never used: the field is tape, so an out-of-bounds ball is lost, and the geometric planner takes over instead. Plans that bring the ball within 8 cm of the line rank lower. The robot walks the chosen path at a steady speed, at most 22 cm/s, and 15 cm/s with the ball in the V. |
 | `realign` | The ball slipped out of the V to the side, or has sat against the robot's side without moving for 8 s. The robot reverses along an arc that swings its nose back to the ball, instead of circling it, then pushes again. |
+| `realign:slip` | The same move, started at once because the front camera saw the ball outside the V's mouth, or lost it, where the push model expected it in the V. The status ends with `front:` and what the camera saw. |
 | `dribble` | The ball sits well inside the V. The robot carries it toward the goal along gentle arcs that keep it in the V and inside the lines, at 15 cm/s. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |

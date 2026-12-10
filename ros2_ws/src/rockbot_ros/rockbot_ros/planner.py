@@ -85,11 +85,14 @@ class PlannerNode(ConfiguredNode):
             elapsed = time.perf_counter() - start
             self.pub.publish(plan_to_msg(plan))
             rejection = getattr(self.planner, "last_rejection", "")
+            # what the front camera saw that the push model did not expect, such as the ball slipping out of the V (see FlowPlanner._front_check)
+            front = getattr(self.planner, "front_note", "")
             self.status.publish(
                 String(
                     data=f"{plan.planner}; {elapsed * 1000:.1f} ms; {rejection}; "
                     f"fallbacks={getattr(self.planner, 'fallbacks', 0)}/"
                     f"{getattr(self.planner, 'plans', 0)}"
+                    + (f"; front: {front}" if front else "")
                 )
             )
             if elapsed > 0.2:

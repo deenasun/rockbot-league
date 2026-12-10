@@ -7,16 +7,18 @@ from dataclasses import replace
 import numpy as np
 
 from ..control import validate_trajectory
+from ..estimation import V_MOUTH, in_mouth
 from ..planners.flow import FlowSampler
 from ..planning import GeometricPlanner
-from ..field import WAYPOINT_DT
+from ..field import PLAN_DT, WAYPOINT_DT
+from ..geometry import integrate
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
-from .push_model import boundary_margin, rank
+from .push_model import boundary_margin, predict_ball, rank, segment_twist
 from .dribble import dribble_poses
 from .finish import at_line, finish_poses, finished, goal_side, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
-from .recovery import BACK_SECONDS, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, realign_poses
+from .recovery import BACK_SECONDS, MISS_REACH, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, realign_poses
 
 
 TAKE_OVER = -0.05  # meters: a robot this far behind the ball, or less, measured toward the goal, is on the wrong side and the geometric planner takes over
@@ -24,6 +26,7 @@ HAND_BACK = -0.18  # it hands back to the flow model once the robot is this far 
 SIDE_STUCK_SECONDS = 8.0  # a ball beside the robot that has not moved for this long gets the realign move too (4 s fired in ordinary play in the sim; the lab standoff lasted 40 s)
 SIDE_STUCK_DISTANCE = 0.04  # the ball moving less than this counts as not moving
 MISS_WINDOW = 1.5  # seconds after the ball was last in the V during which a ball beside the robot counts as just missed
+FRONT_FRESH = 0.3  # seconds: an older front-camera frame is not checked against the push model's expectation
 
 
 class FlowPlanner:
@@ -72,6 +75,10 @@ class FlowPlanner:
         self.realign_until = -math.inf
         self.last_carry = -math.inf
         self.beside_since = None
+        # Check where the push model expected the ball against what the front camera sees, when it runs, and realign at once when the ball slipped out of the V (see _front_check).
+        self.expected = None
+        self.front_note = ""
+        self.realign_reason = ""
         # Get behind the ball with the geometric planner when the robot is on the goal side of it (see _approach).
         self.approach = approach
         self.approaching = False
@@ -86,6 +93,7 @@ class FlowPlanner:
         if not state.valid or not state.finite():
             raise ValueError("valid finite state required")
         self.plans += 1
+        surprise, seen = self._front_check(state)
         if self.recovery is not None and self.recovery.update(state):
             plan = Trajectory(
                 state.stamp,
@@ -124,6 +132,8 @@ class FlowPlanner:
                 if not rejection:
                     self.last_rejection = ""
                     self.previous_poses = None
+                    if name == "finish":
+                        self._expect(state, poses)
                     return plan
         if self.dribble:
             poses = dribble_poses(state.robot, state.ball, state.goal)
@@ -143,14 +153,20 @@ class FlowPlanner:
         # a miss is a ball that was in the V a moment ago and is now beside the robot; a ball beside the robot while it curves around to line up is not one
         just_lost = state.stamp - self.last_carry < MISS_WINDOW and missed(state.robot, state.ball)
         stuck_beside = self._stuck_beside(state)
-        if self.realign and (state.stamp < self.realign_until or just_lost or stuck_beside):
-            poses = realign_poses(state.robot, state.ball)
-            plan = None if poses is None else self._fixed_plan(state, poses, "realign")
+        slip = surprise == "slip"
+        if self.realign and (state.stamp < self.realign_until or just_lost or stuck_beside or slip):
+            if slip or state.stamp >= self.realign_until:
+                self.realign_reason = "slip" if slip else ""
+            poses = realign_poses(state.robot, seen if slip and seen is not None else state.ball)
+            name = "realign:slip" if self.realign_reason == "slip" else "realign"
+            plan = None if poses is None else self._fixed_plan(state, poses, name)
             if plan is not None:
-                if state.stamp >= self.realign_until:
+                if slip or state.stamp >= self.realign_until:
                     self.realign_until = state.stamp + REALIGN_SECONDS
                 return plan
             self.realign_until = -math.inf
+        # a ball the front camera sees in the V, where the last plan expected it free, is already held: rank with it there, so plans that push it come first
+        ball = seen if surprise == "held" else state.ball
         rejection = ""
         try:
             samples = np.asarray(self._sample_candidates(state), float)
@@ -158,11 +174,11 @@ class FlowPlanner:
                 raise ValueError("expected eight finite poses")
             order = [0]
             if len(samples) > 1:
-                order = rank(state.robot, samples, state.ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing, extras=self.extras)
+                order = rank(state.robot, samples, ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing, extras=self.extras)
             # The safety check is the slow part, so check candidates best first and stop at the first that passes.
-            cap = CARRY_SPEED if carrying(state.robot, state.ball) else MAX_SPEED
+            cap = CARRY_SPEED if carrying(state.robot, ball) else MAX_SPEED
             for index in order:
-                if self.extras and boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], state.ball, WAYPOINT_DT, state.goal) < 0:
+                if self.extras and boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], ball, WAYPOINT_DT, state.goal) < 0:
                     rejection = "every plan pushes the ball out of bounds"
                     continue  # never push the ball out: it cannot be recovered, so the geometric planner, which pushes toward the goal, takes over
                 poses = samples[index]
@@ -179,6 +195,7 @@ class FlowPlanner:
                 if not rejection:
                     self.last_rejection = ""
                     self.previous_poses = samples[index]
+                    self._expect(state, poses)
                     return plan
         except (ValueError, RuntimeError) as exc:
             rejection = str(exc) or type(exc).__name__
@@ -186,6 +203,50 @@ class FlowPlanner:
         self.fallbacks += 1
         self.previous_poses = None
         return self.fallback.plan(state)
+
+    def _expect(self, state, poses):
+        """Keep where the push model expects the ball at the next replan, relative to the nose, to check against the front camera then (see _front_check)."""
+        first = Pose2D(*poses[0])
+        v, w = segment_twist(state.robot, first, WAYPOINT_DT)
+        pose = integrate(state.robot, v, w, PLAN_DT)
+        ball, _, _, _ = predict_ball(state.robot, [pose], state.ball, PLAN_DT, state.goal)
+        dx, dy = ball[0] - pose.x, ball[1] - pose.y
+        c, s = math.cos(pose.theta), math.sin(pose.theta)
+        relative = (c * dx + s * dy, -s * dx + c * dy)
+        self.expected = (state.stamp, in_mouth(relative), relative)
+
+    def _front_check(self, state):
+        """Compare where the last plan expected the ball now with where the front camera sees it, and return what disagrees, with the ball where the front camera puts it.
+
+        ("slip", ball): the plan expected the ball in the V, and the front camera sees it close beside the robot outside the V's mouth, or not at all (ball is then None).
+        On Lemon (Dec 9) the ball slid off a corner of the V while the tracker still had it in the middle, and the robot drove on without it until the ball turned up
+        beside it or the 8 s stuck timer fired. The camera in the V sees the slip as it happens, and the robot realigns at once.
+        ("held", ball): the plan expected the ball free, and the front camera sees it in the V.
+        ("", None): they agree, the ball rolled ahead off the front (the flow model follows it), or there is no fresh front frame or no expectation to check.
+        A plan only leaves an expectation when it is a flow or finish plan, so nothing here happens without the front camera or while backing off or realigning.
+        """
+        expected, self.expected = self.expected, None
+        if self.realign_reason != "slip" or state.stamp >= self.realign_until:
+            self.front_note = ""
+        if (expected is None or state.front_stamp is None or not 0 <= state.stamp - state.front_stamp <= FRONT_FRESH
+                or state.stamp - expected[0] > 2 * PLAN_DT):
+            return "", None
+        expected_in_v = expected[1]
+        seen, ball = state.front_ball, None
+        if seen is not None:
+            c, s = math.cos(state.robot.theta), math.sin(state.robot.theta)
+            ball = (state.robot.x + c * seen[0] - s * seen[1], state.robot.y + s * seen[0] + c * seen[1])
+        if expected_in_v and seen is None:
+            self.front_note = "expected the ball in the V, not in view"
+            return "slip", None
+        if expected_in_v and abs(math.atan2(seen[1], seen[0])) > V_MOUTH and math.hypot(*seen) < MISS_REACH:
+            bearing = math.degrees(math.atan2(seen[1], seen[0]))
+            self.front_note = f"expected the ball in the V, seen {abs(bearing):.0f} deg {'left' if bearing > 0 else 'right'} at {math.hypot(*seen):.2f} m"
+            return "slip", ball
+        if not expected_in_v and seen is not None and in_mouth(seen):
+            self.front_note = "expected the ball free, seen in the V"
+            return "held", ball
+        return "", None
 
     def _stuck_beside(self, state):
         """Return True once the ball has sat beside the robot without moving for SIDE_STUCK_SECONDS.

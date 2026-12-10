@@ -1,4 +1,4 @@
-"""The front camera in the estimator: fusion close in, the guide carry and the hidden ball."""
+"""The front camera in the estimator (fusion close in, the guide carry, the hidden ball) and in the flow planner (a slip out of the V caught against the push model's expectation)."""
 
 import math
 
@@ -7,7 +7,7 @@ import pytest
 
 from rockbot_core.estimation import CARRY_AFTER, FRONT_MISSES, Estimator
 from rockbot_core.field import BALL_RADIUS, ROBOT_RADIUS
-from rockbot_core.types import Limits, Pose2D
+from rockbot_core.types import Limits, Pose2D, State
 
 GOAL = ((1.0, -0.2), (1.0, 0.2))
 CONTACT = ROBOT_RADIUS + BALL_RADIUS
@@ -132,3 +132,136 @@ def test_without_front_frames_the_state_carries_no_front_data():
     assert s.front_stamp is None and s.front_ball is None
     assert s.ball[0] == pytest.approx(0.06 + CONTACT, abs=0.01)  # the carry rule as before
 
+
+# The flow planner, with candidate plans replaced by a straight push so only the front-camera check is under test.
+
+torch_needed = pytest.mark.skipif(__import__("importlib").util.find_spec("torch") is None, reason="needs torch")
+
+
+def flow_planner(tmp_path, monkeypatch):
+    import torch
+
+    from rockbot_core.learning.data import Normalizer
+    from rockbot_core.learning.features import ACTION_NAMES, STATE_NAMES
+    from rockbot_core.learning.flow import FlowPlanner
+    from rockbot_core.learning.model import build_policy
+
+    model = build_policy("flow", state_dim=12, action_dim=4, chunk_size=8, hidden_dims=(16, 16), time_dim=8)
+    norm = Normalizer(np.zeros(12), np.ones(12), np.zeros((8, 4)), np.ones((8, 4)))
+    torch.save({"model": model.state_dict(), "policy_type": "flow", "state_dim": 12, "action_dim": 4, "chunk_size": 8, "hidden_dims": [16, 16],
+                "time_dim": 8, "normalizer": norm.to_dict(), "relative_waypoints": True, "state_names": STATE_NAMES, "action_names": ACTION_NAMES,
+                "flow_num_steps": 2, "step": 0, "config": {}}, tmp_path / "placeholder.pt")
+    planner = FlowPlanner(tmp_path / "placeholder.pt", LAB, steps=2, realign=True, governor=True)
+
+    def straight(state):
+        r = state.robot
+        return np.array([[[r.x + 0.12 * 0.25 * k * math.cos(r.theta), r.y + 0.12 * 0.25 * k * math.sin(r.theta), r.theta] for k in range(1, 9)]])
+
+    monkeypatch.setattr(planner, "_sample_candidates", straight)
+    return planner
+
+
+def state(t, robot, ball, front=None, front_stamp=None):
+    return State(t, robot, ball, (0.0, 0.0), GOAL, robot_velocity=(0.12, 0.0), front_stamp=front_stamp, front_ball=front)
+
+
+def ahead(robot, forward, left):
+    c, s = math.cos(robot.theta), math.sin(robot.theta)
+    return (robot.x + c * forward - s * left, robot.y + s * forward + c * left)
+
+
+@torch_needed
+def test_a_ball_seen_past_the_vs_mouth_where_the_plan_expected_it_in_the_v_is_a_slip(tmp_path, monkeypatch):
+    planner = flow_planner(tmp_path, monkeypatch)
+    robot = Pose2D(-0.3, 0.0, 0.0)
+    assert planner.plan(state(10.0, robot, ahead(robot, CONTACT, 0.0), (CONTACT, 0.0), 10.0)).planner == "flow"
+    robot = Pose2D(-0.276, 0.0, 0.0)
+    corner = (0.14, 0.09)  # 33 degrees left: past the V's mouth, not yet beside the robot where the old rule looks
+    plan = planner.plan(state(10.2, robot, ahead(robot, *corner), corner, 10.18))
+    assert plan.planner == "realign:slip"
+    assert planner.front_note == "expected the ball in the V, seen 33 deg left at 0.17 m"
+    assert plan.poses[-1].x < robot.x  # it reverses
+    # it keeps realigning for the full move, still named for the slip
+    assert planner.plan(state(10.4, plan.poses[0], ahead(robot, *corner), None, 10.38)).planner == "realign:slip"
+
+
+@torch_needed
+def test_a_ball_the_front_camera_cannot_see_where_the_plan_expected_it_in_the_v_is_a_slip(tmp_path, monkeypatch):
+    planner = flow_planner(tmp_path, monkeypatch)
+    robot = Pose2D(-0.3, 0.0, 0.0)
+    planner.plan(state(10.0, robot, ahead(robot, CONTACT, 0.0), (CONTACT, 0.0), 10.0))
+    beside = ahead(robot, 0.05, 0.19)  # where the estimator left it: its last sighting, at the edge of the view
+    plan = planner.plan(state(10.2, robot, beside, None, 10.18))
+    assert plan.planner == "realign:slip" and planner.front_note == "expected the ball in the V, not in view"
+
+
+@torch_needed
+def test_without_the_front_camera_the_same_slip_goes_unnoticed_as_before(tmp_path, monkeypatch):
+    planner = flow_planner(tmp_path, monkeypatch)
+    robot = Pose2D(-0.3, 0.0, 0.0)
+    planner.plan(state(10.0, robot, ahead(robot, CONTACT, 0.0)))
+    robot = Pose2D(-0.276, 0.0, 0.0)
+    assert planner.plan(state(10.2, robot, ahead(robot, 0.14, 0.09))).planner == "flow"
+    assert planner.front_note == ""
+    # a stale front frame counts as no front camera
+    planner.plan(state(10.4, robot, ahead(robot, CONTACT, 0.0), (CONTACT, 0.0), 10.4))
+    assert planner.plan(state(10.6, robot, ahead(robot, 0.14, 0.09), None, 10.2)).planner == "flow"
+
+
+@torch_needed
+def test_a_ball_rolled_ahead_or_still_in_the_v_is_no_surprise_and_a_held_ball_is_noted(tmp_path, monkeypatch):
+    planner = flow_planner(tmp_path, monkeypatch)
+    robot = Pose2D(-0.3, 0.0, 0.0)
+    planner.plan(state(10.0, robot, ahead(robot, CONTACT, 0.0), (CONTACT, 0.0), 10.0))
+    assert planner.plan(state(10.2, robot, ahead(robot, 0.3, 0.05), (0.3, 0.05), 10.2)).planner == "flow"  # rolled ahead
+    assert planner.front_note == ""
+    planner.plan(state(10.4, robot, ahead(robot, 0.5, 0.0), (0.5, 0.0), 10.4))  # free, half a meter ahead
+    plan = planner.plan(state(10.6, robot, ahead(robot, CONTACT, 0.01), (CONTACT, 0.01), 10.6))
+    assert plan.planner == "flow" and planner.front_note == "expected the ball free, seen in the V"
+
+
+@torch_needed
+def test_a_ball_sliding_off_the_vs_corner_mid_push_starts_realign_within_a_few_frames(tmp_path, monkeypatch):
+    """The detector, estimator and planner together, as on the robot: the overhead camera loses the ball behind the robot while it pushes, then the ball slides off the V's left corner.
+
+    The front camera's frames are drawn from the ball's true position with the default mounting, so the ball leaves its view the way it would.
+    """
+    from front_images import render
+
+    from rockbot_core.config import load_config
+    from rockbot_core.front_camera import FrontCamera
+
+    camera = FrontCamera(load_config("config/field.yaml"))
+
+    def run(front_camera):
+        planner = flow_planner(tmp_path, monkeypatch)
+        t, robot = 10.0, Pose2D(-0.3, 0.0, 0.0)
+        e = Estimator(LAB)
+        e.update_odometry(t, 0.12, 0.0)
+        e.observe(t, robot=robot, ball=ahead(robot, CONTACT, 0.0), goal=GOAL)
+        names, crossed, last_seen = [], None, None
+        for k in range(1, 46):  # 3 s of 15 fps frames
+            t = round(10.0 + k / 15, 6)
+            robot = Pose2D(-0.3 + 0.12 * (t - 10.0), 0.0, 0.0)
+            angle = 0.0 if t < 11.0 else min(math.radians(70), math.radians(60) * (t - 11.0))  # slides off from t = 11 s at 60 degrees a second
+            e.update_odometry(t, 0.12, 0.0)
+            e.observe(t, robot=robot)  # the ball is hidden behind the robot
+            e.ball_missing(t, CAMERA, 0.21)
+            if front_camera:
+                image = render(camera, (320, 180), CONTACT * math.cos(angle), CONTACT * math.sin(angle), BALL_RADIUS, BALL_RADIUS, (0, 110, 255))
+                ball = camera.detect(image)
+                e.observe_front(t, None if ball is None else (ball.forward, ball.left))
+                last_seen = math.degrees(angle) if ball is not None else last_seen
+            if crossed is None and angle > math.radians(30):
+                crossed = t
+            if k % 3 == 0:  # replan every 0.2 s
+                names.append((t, planner.plan(e.predict(t)).planner))
+        return names, crossed, last_seen
+
+    names, crossed, last_seen = run(front_camera=True)
+    first = next(t for t, name in names if name == "realign:slip")
+    assert first - crossed <= 0.4  # within two replans, six frames, of the ball passing the V's mouth
+    assert 20 < last_seen < 35  # the camera in the V loses a ball touching the robot's front about where the mouth is
+    assert all(name == "flow" for t, name in names if t < 11.0)  # no slip while the ball rides in the middle of the V
+    names, _, _ = run(front_camera=False)
+    assert all(name == "flow" for _, name in names)  # the estimator carries the hidden ball dead ahead, as it always did
