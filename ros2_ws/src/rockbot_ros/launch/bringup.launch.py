@@ -31,7 +31,7 @@ def generate_launch_description():
         "dribble": "true",
         "plain": "false",
         "no_push_away": "true",
-        "see_obstacles": "true",
+        "see_obstacles": "false",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
         "front_camera": "false",
@@ -69,12 +69,13 @@ def generate_launch_description():
             "dribble": ParameterValue(LaunchConfiguration("dribble"), value_type=bool),
             "plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool),
             "no_push_away": ParameterValue(LaunchConfiguration("no_push_away"), value_type=bool),
-            # flow planner only: plan around what the LiDAR sees on the field (a water bottle), as the navigator would stop for it
+            # flow planner only, off by default: plan around what the LiDAR sees on the field (a water bottle); off, the planner is the lemon-scores-dec9 one
             "see_obstacles": ParameterValue(LaunchConfiguration("see_obstacles"), value_type=bool),
             "base_frame": LaunchConfiguration("base_frame"),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),
+            "see_obstacles": ParameterValue(LaunchConfiguration("see_obstacles"), value_type=bool),
             "enable_motion": ParameterValue(LaunchConfiguration("enable_motion"), value_type=bool),
         },
         "recorder": {

@@ -178,8 +178,9 @@ def validate_trajectory(plan, state, now, limits):
 
 
 class Navigator:
-    def __init__(self, limits):
+    def __init__(self, limits, escape=False):
         self.limits = limits
+        self.escape = escape  # let a robot already too close to something move away from it (see step); off, it stops as it always has
         self.last = Command()
         self.last_time = None
         self.latest_stamps = {}
@@ -236,11 +237,13 @@ class Navigator:
 
         # A robot already closer than `inflation` to something (it was put beside the robot, or came out of one of the LiDAR's blind spots) may still move,
         # as long as it gets no closer: on Lemon (Dec 9, IMG_1128) a robot next to a water bottle refused every command, backing away included, for 20 s.
-        limit = min(inflation, gap(r) - ESCAPE)
+        limit = min(inflation, gap(r) - ESCAPE) if self.escape else inflation
 
         def obstructed(pose):
             return gap(pose) <= limit
 
+        if not self.escape and obstructed(r):
+            return self._stop("obstacle at robot footprint", now)
         # Check points every 0.05 s along the path, not only the waypoints, so an obstacle between two waypoints is caught.
         elapsed = now - plan.stamp
         for t in np.arange(elapsed, 2.001, 0.05):

@@ -27,7 +27,7 @@ class Pilot:
 
     def reset(self, seed=None):
         self.planner.reset(seed)
-        self.navigator = Navigator(self.limits)
+        self.navigator = Navigator(self.limits, escape=hasattr(self.planner, "see"))  # a planner that sees obstacles gets the navigator that lets it back away from them
         self.plan_time = None
         self.trajectory = self.waypoints = None
         self.plans = self.fallbacks = 0

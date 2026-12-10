@@ -231,5 +231,6 @@ def test_a_robot_already_too_close_may_back_away_but_not_drive_closer():
     s = state()
     away = Trajectory(s.stamp, s.robot, tuple(Pose2D(s.robot.x - 0.02 * i, s.robot.y, 0.0) for i in range(1, 9)))
     bottle = Scan(10.0, ((0.1, 0.0),))  # 10 cm ahead, inside the stop distance
-    assert Navigator(Limits()).step(s, away, bottle, 10.0).linear < 0
-    assert Navigator(Limits()).step(s, straight(), bottle, 10.0).linear == 0
+    assert Navigator(Limits(), escape=True).step(s, away, bottle, 10.0).linear < 0
+    assert Navigator(Limits(), escape=True).step(s, straight(), bottle, 10.0).linear == 0
+    assert Navigator(Limits()).step(s, away, bottle, 10.0).reason == "obstacle at robot footprint"  # off by default, as before

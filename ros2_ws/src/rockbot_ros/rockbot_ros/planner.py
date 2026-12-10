@@ -69,8 +69,9 @@ class PlannerNode(ConfiguredNode):
         self.pub = self.create_publisher(TimedTrajectory, "trajectory", 1)
         self.status = self.create_publisher(String, "planner_status", 1)
         self.create_subscription(GameState, "state", self.on_state, 1)
-        if self.declare_parameter("see_obstacles", True).value and hasattr(self.planner, "see"):
+        if self.declare_parameter("see_obstacles", False).value and hasattr(self.planner, "see"):
             # the same scan the navigator stops for, so the planner can plan around it (see rockbot_core.learning.obstacles)
+            # off by default: on Lemon any LiDAR return inside the field (a foot, a hand placing the ball) would hand the robot to the detour, and most runs have nothing on the field
             self.base_frame = self.declare_parameter("base_frame", "base_link").value
             self.tf_buffer = Buffer()
             self.tf_listener = TransformListener(self.tf_buffer, self)

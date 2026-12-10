@@ -24,7 +24,8 @@ class NavigatorNode(ConfiguredNode):
         super().__init__("navigator")
         self.enabled = self.declare_parameter("enable_motion", False).value
         self.base_frame = self.declare_parameter("base_frame", "base_link").value
-        self.navigator = Navigator(self.limits)
+        # with see_obstacles, a robot already too close to something may still back away from it (off by default, as on lemon-scores-dec9)
+        self.navigator = Navigator(self.limits, escape=self.declare_parameter("see_obstacles", False).value)
         self.state = self.plan = self.scan = None
         self.state_arrival = self.scan_arrival = self.plan_arrival = 0.0
         self.estop = False
