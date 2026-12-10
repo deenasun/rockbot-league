@@ -120,7 +120,7 @@ The planner status starts with what is driving:
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 
-To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored`, `guard` and `leave`), `stuck_recovery:=false`, `realign:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`. `side_margin:=true` turns on a small penalty for plans that would hit the ball with the side of the guide; it cost goals in the sim (15 of 25 against 19) and on Lemon, so it is off.
+To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored`, `guard` and `leave`), `stuck_recovery:=false`, `realign:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`. `side_margin:=true` turns on a small penalty for plans that would hit the ball with the side of the guide; it cost goals in the sim (15 of 25, compared with 19 without it) and on Lemon, and it is off.
 
 ## When something goes wrong
 
