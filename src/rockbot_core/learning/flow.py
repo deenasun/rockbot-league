@@ -29,6 +29,24 @@ MISS_WINDOW = 1.5  # seconds after the ball was last in the V during which a bal
 FRONT_FRESH = 0.3  # seconds: an older front-camera frame is not checked against the push model's expectation
 
 
+BEHIND = -0.05  # meters: a robot less far behind the ball than this, measured toward the goal, is level with it or on its goal side
+CLEARANCE = 0.20  # meters from the robot's center to the ball's center that keeps the V, its wings and the body off the ball however the robot turns
+
+
+def comes_close(start, poses, ball, dt=WAYPOINT_DT, clearance=CLEARANCE):
+    """Return True if the robot's center passes within `clearance` of the ball anywhere along the plan, checked between waypoints too."""
+    ball = np.asarray(ball, float)
+    previous = start
+    for pose in poses:
+        v, w = segment_twist(previous, pose, dt)
+        for k in range(1, 6):
+            p = integrate(previous, v, w, k * dt / 5)
+            if math.hypot(ball[0] - p.x, ball[1] - p.y) < clearance:
+                return True
+        previous = pose
+    return False
+
+
 class FlowPlanner:
     def __init__(
         self,
@@ -181,10 +199,13 @@ class FlowPlanner:
             # The safety check is the slow part, so check candidates best first and stop at the first that passes.
             cap = CARRY_SPEED if carrying(state.robot, ball) else MAX_SPEED
             pushed_away = 0
+            # on the goal side of the ball, any touch sends it away from the goal, often by the side of the V as the robot turns, which the push model does not see
+            wrong_side = self.no_away and goal_side(state.robot, ball, state.goal) > BEHIND
             for index in order:
-                if self.no_away and pushes_away(state.robot, [Pose2D(*p) for p in samples[index]], ball, state.goal, WAYPOINT_DT):
+                candidate = [Pose2D(*p) for p in samples[index]]
+                if self.no_away and (pushes_away(state.robot, candidate, ball, state.goal, WAYPOINT_DT) or (wrong_side and comes_close(state.robot, candidate, ball))):
                     pushed_away += 1
-                    continue  # never push the ball away from the goal (see push_model.pushes_away)
+                    continue  # never push the ball away from the goal, and do not touch it at all until behind it
                 if self.extras and boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], ball, WAYPOINT_DT, state.goal) < 0:
                     rejection = "every plan pushes the ball out of bounds"
                     continue  # never push the ball out: it cannot be recovered, so the geometric planner, which pushes toward the goal, takes over
@@ -205,7 +226,7 @@ class FlowPlanner:
                     self._expect(state, poses)
                     return plan
             if self.no_away and pushed_away == len(order):
-                # every sampled plan pushes the ball away from the goal: back straight off, which leaves the ball where it is, and plan again with room to go around
+                # every sampled plan pushes the ball away from the goal or touches it from the wrong side: back straight off, which leaves the ball where it is, and plan again with room to go around
                 plan = self._fixed_plan(state, back_off_poses(state.robot), "backoff:away")
                 if plan is not None:
                     return plan

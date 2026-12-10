@@ -113,3 +113,14 @@ def test_a_plan_that_pushes_the_ball_away_from_the_goal_ranks_behind_one_that_go
     assert rank(start, [push_away, around], ball, GOAL, 0.25, extras=False, no_away=True)[0] == 1
     toward = Pose2D(-0.4, 0.0, 0.0)  # behind the ball pushing at the goal: not away
     assert not pushes_away(toward, straight(toward, 0.0), (-0.4 + CONTACT, 0.0), GOAL, 0.25)
+
+
+def test_a_plan_that_passes_close_to_the_ball_counts_as_touching_it():
+    from rockbot_core.learning.flow import comes_close
+
+    start = Pose2D(0.0, 0.0, 0.0)
+    ball = (0.4, 0.05)
+    straight_at = [Pose2D(0.05 * k, 0.0, 0.0) for k in range(1, 9)]  # drives right past it
+    wide = [Pose2D(0.05 * k, -0.03 * k, -0.5) for k in range(1, 9)]  # swings wide of it
+    assert comes_close(start, straight_at, ball)
+    assert not comes_close(start, wide, ball)
