@@ -89,4 +89,4 @@ def test_the_orbit_drives_around_the_ball_without_touching_it():
     gaps = [m.hypot(x, y) for x, y, _ in poses]
     assert min(gaps) > 0.2  # never on the ball
     end_angle = m.atan2(poses[-1][1], poses[-1][0])
-    assert end_angle > m.radians(60)  # it has gone a good way around in 2 s
+    assert end_angle > m.radians(45)  # 2 s at 0.15 m/s on a 0.3 m circle is about 1 rad (57 degrees)
