@@ -148,6 +148,7 @@ The planner status starts with what is driving:
 | `leave` | The robot is parked at the goal and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. |
 | `guard` | The ball reached the goal line on the robot's front, but no push in stays between the posts. Turning would drag the ball back out with the V guide, so the robot backs straight off 20 cm and tries again. |
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
+| `orbit` | The robot is level with the ball or on its goal side, within 60 cm. It drives a smooth loop around the ball at 30 cm, the shorter way unless a line is in the way, until it is behind the ball (or as close to behind as the lines allow), then the flow model pushes. Part of `no_push_away`. |
 | `backoff:away` | Every sampled plan would push the ball farther from the goal, or touch it while the robot is level with it or on its goal side, so the robot backs straight off 20 cm and plans again. No such plan is ever used, in plain mode too: the robot keeps its center 20 cm from the ball until it is behind it. `no_push_away:=false` turns this off. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 

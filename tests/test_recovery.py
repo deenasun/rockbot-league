@@ -76,3 +76,17 @@ def test_a_missed_ball_beside_the_robot_gets_a_reverse_that_swings_the_nose_back
     assert bearing < m.radians(20)  # and now faces the ball
     assert not missed(robot, (0.3, 0.0))  # ball ahead in the V's path
     assert not missed(robot, (-0.2, 0.05))  # ball behind: reversing would hit it
+
+
+def test_the_orbit_drives_around_the_ball_without_touching_it():
+    import math as m
+
+    from rockbot_core.learning.recovery import ORBIT_RADIUS, orbit_poses
+
+    ball = (0.0, 0.0)
+    robot = Pose2D(ORBIT_RADIUS, 0.0, m.pi / 2)  # beside the ball, heading counterclockwise around it
+    poses = orbit_poses(robot, ball, behind_angle=m.pi, direction=1.0)
+    gaps = [m.hypot(x, y) for x, y, _ in poses]
+    assert min(gaps) > 0.2  # never on the ball
+    end_angle = m.atan2(poses[-1][1], poses[-1][0])
+    assert end_angle > m.radians(60)  # it has gone a good way around in 2 s

@@ -18,7 +18,7 @@ from .push_model import boundary_margin, predict_ball, pushes_away, rank, segmen
 from .dribble import dribble_poses
 from .finish import at_line, finish_poses, finished, goal_side, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
-from .recovery import BACK_SECONDS, MISS_REACH, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, realign_poses
+from .recovery import BACK_SECONDS, MISS_REACH, ORBIT_RADIUS, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, orbit_poses, realign_poses
 
 
 TAKE_OVER = -0.05  # meters: a robot this far behind the ball, or less, measured toward the goal, is on the wrong side and the geometric planner takes over
@@ -30,6 +30,7 @@ FRONT_FRESH = 0.3  # seconds: an older front-camera frame is not checked against
 
 
 BEHIND = -0.05  # meters: a robot less far behind the ball than this, measured toward the goal, is level with it or on its goal side
+ORBIT_RANGE = 0.6  # meters: on the goal side of the ball and closer than this, the robot drives around it (see _orbit)
 CLEARANCE = 0.20  # meters from the robot's center to the ball's center that keeps the V, its wings and the body off the ball however the robot turns
 
 
@@ -109,6 +110,7 @@ class FlowPlanner:
         self.extras = extras
         # never use a plan the push model says pushes the ball away from the goal while another plan would not (see push_model.pushes_away)
         self.no_away = no_away
+        self.orbit_direction = None
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -175,6 +177,10 @@ class FlowPlanner:
         just_lost = state.stamp - self.last_carry < MISS_WINDOW and missed(state.robot, state.ball)
         stuck_beside = self._stuck_beside(state)
         slip = surprise == "slip"
+        if self.no_away:
+            plan = self._orbit(state)
+            if plan is not None:
+                return plan
         if self.realign and (state.stamp < self.realign_until or just_lost or stuck_beside or slip):
             if slip or state.stamp >= self.realign_until:
                 self.realign_reason = "slip" if slip else ""
@@ -347,6 +353,41 @@ class FlowPlanner:
         self.last_rejection = ""
         self.previous_poses = None
         return replace(plan, planner="approach:" + plan.planner.split(":")[1])
+
+    def _orbit(self, state):
+        """Drive around the ball to get behind it when the robot is on its goal side and close; None lets the flow model plan.
+
+        Goes the shorter way around unless that path comes too close to the ball or fails the safety check (a line in the way), then the other way.
+        Hands back to the flow model once the robot is behind the ball.
+        """
+        ball = np.asarray(state.ball, float)
+        distance = math.hypot(ball[0] - state.robot.x, ball[1] - state.robot.y)
+        if distance > ORBIT_RANGE or goal_side(state.robot, ball, state.goal) <= BEHIND:
+            self.orbit_direction = None
+            return None
+        aim = np.mean(np.asarray(state.goal, float), axis=0)
+        behind = math.atan2(ball[1] - aim[1], ball[0] - aim[0])  # the angle, seen from the ball, of the point straight behind it
+        here = math.atan2(state.robot.y - ball[1], state.robot.x - ball[0])
+        # near a line the point straight behind the ball may be off the field; aim for the reachable point closest to it, and push diagonally from there
+        for offset in sorted({0.0, *(k * math.radians(15) for k in range(-5, 6))}, key=abs):
+            angle = behind + offset
+            spot = Pose2D(ball[0] + ORBIT_RADIUS * math.cos(angle), ball[1] + ORBIT_RADIUS * math.sin(angle), 0.0)
+            if self.limits.contains(spot, state.goal):
+                behind = angle
+                break
+        shorter = 1.0 if math.remainder(behind - here, math.tau) > 0 else -1.0
+        # keep the direction once started: near a line the short way can look open for a moment and turn the robot back (sim check, ball 25 cm from a side line)
+        first = self.orbit_direction or shorter
+        for direction in (first, -first):
+            poses = orbit_poses(state.robot, ball, behind, direction)
+            if comes_close(state.robot, [Pose2D(*p) for p in poses], ball, clearance=CLEARANCE - 0.02):
+                continue
+            plan = self._fixed_plan(state, poses, "orbit")
+            if plan is not None:
+                self.orbit_direction = direction
+                return plan
+        self.orbit_direction = None
+        return None
 
     def _fixed_plan(self, state, poses, name):
         """A plan from fixed poses if it passes the safety check, otherwise None."""

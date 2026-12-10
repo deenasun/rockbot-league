@@ -13,6 +13,8 @@ from ..field import BALL_RADIUS, ROBOT_RADIUS, WAYPOINT_DT
 from ..geometry import integrate, wrap
 from ..types import Pose2D
 
+SUBSTEPS = 5  # steps worked out between two waypoints
+
 CONTACT = ROBOT_RADIUS + BALL_RADIUS
 STUCK_SECONDS = 3.0  # how long the ball must stay put against the robot's front before backing off
 STUCK_DISTANCE = 0.02  # the ball moving less than this in STUCK_SECONDS counts as staying put
@@ -91,6 +93,36 @@ def realign_poses(robot, ball, dt=WAYPOINT_DT):
         if bearing < best_bearing:
             best, best_bearing = np.array(poses), bearing
     return best
+
+
+ORBIT_RADIUS = 0.30  # meters from the ball's center the robot circles at: clear of the V, wings and body
+ORBIT_SPEED = 0.15  # m/s
+ORBIT_LEAD = 0.6  # radians ahead on the circle the robot steers toward
+ORBIT_TURN = 1.2  # rad/s at most, so it always drives forward instead of turning in place
+
+
+def orbit_poses(robot, ball, behind_angle, direction, dt=WAYPOINT_DT):
+    """Eight poses that drive around the ball at ORBIT_RADIUS, in `direction` (+1 counterclockwise), steering for a point ORBIT_LEAD ahead on the circle, until the robot reaches `behind_angle`.
+
+    On Lemon (Dec 9, IMG_1126) the flow model, kept 20 cm from the ball until it is behind it, rarely offered a plan that went around and hovered for 30 s.
+    The geometric planner's turn-then-drive approach never drove because the tag's heading wobble kept it turning in place; this one always moves forward, steering smoothly.
+    """
+    bx, by = ball
+    pose, poses = robot, []
+    for _ in range(8):
+        for _ in range(SUBSTEPS):
+            angle = math.atan2(pose.y - by, pose.x - bx)
+            if abs(wrap(behind_angle - angle)) > 0.15:
+                angle += direction * ORBIT_LEAD
+            else:
+                angle = behind_angle  # arrived behind the ball: head for the point straight behind it
+            target = (bx + ORBIT_RADIUS * math.cos(angle), by + ORBIT_RADIUS * math.sin(angle))
+            error = wrap(math.atan2(target[1] - pose.y, target[0] - pose.x) - pose.theta)
+            w = max(-ORBIT_TURN, min(ORBIT_TURN, 2.5 * error))
+            v = ORBIT_SPEED if abs(error) < 1.0 else ORBIT_SPEED / 3  # slow down for a sharp turn, but keep moving
+            pose = integrate(pose, v, w, dt / SUBSTEPS)
+        poses.append((pose.x, pose.y, pose.theta))
+    return np.array(poses)
 
 
 class StuckRecovery:
