@@ -145,7 +145,7 @@ The planner status starts with what is driving:
 | `dribble` | The ball sits well inside the V. The robot carries it toward the goal along gentle arcs that keep it in the V and inside the lines, at 15 cm/s. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
-| `leave` | The robot is parked at the goal and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. |
+| `leave` | The robot is parked at the goal, facing into it, and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. A robot at the goal facing the field drives out forward instead. |
 | `guard` | The ball reached the goal line on the robot's front, but no push in stays between the posts. Turning would drag the ball back out with the V guide, so the robot backs straight off 20 cm and tries again. |
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `orbit` | The robot is level with the ball or on its goal side, within 60 cm. It drives a smooth loop around the ball at 30 cm, the shorter way unless a line is in the way, until it is behind the ball (or as close to behind as the lines allow), then the flow model pushes. Part of `no_push_away`. |

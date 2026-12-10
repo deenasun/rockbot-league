@@ -110,6 +110,8 @@ def test_a_robot_parked_at_the_goal_backs_out_once_the_ball_is_put_back_on_the_f
     assert not should_leave_goal(parked, (0.75, 0.0), GOAL)  # ball close behind: backing up would hit it
     lining_up = Pose2D(0.5, 0.0, 0.0)
     assert not should_leave_goal(lining_up, (0.65, 0.0), GOAL)  # behind the ball, away from the goal: just play
+    facing_out = Pose2D(0.8, 0.0, math.radians(160))  # at the mouth facing the field (IMG_1129): backing up would go into the goal
+    assert not should_leave_goal(facing_out, (0.0, 0.2), GOAL)
 
 
 def test_goal_side_is_negative_behind_the_ball_and_positive_between_it_and_the_goal():

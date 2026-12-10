@@ -167,6 +167,7 @@ def goal_side(robot, ball, goal):
 
 LEAVE_ZONE = 0.30  # a robot center this close to the goal line, or past it, is parked at the goal
 LEAVE_BALL_DISTANCE = 0.35  # the ball must be at least this far from the robot for it to back out
+LEAVE_FACING = math.radians(60)  # the robot must face within this of straight into the goal, so backing up takes it out
 
 
 def should_leave_goal(robot, ball, goal):
@@ -174,12 +175,17 @@ def should_leave_goal(robot, ball, goal):
 
     After a goal the robot sits at the mouth with its outline inside the safety margin around the posts, and every plan that turns it around reaches further in, so all of them
     were rejected on Lemon (Dec 9) when the ball was put back on the field. Backing straight out only moves the outline out of the margin, which the safety check allows.
+
+    A robot facing the field is not parked: backing up would take it into the goal, and on Lemon (Dec 9, IMG_1129) it sat at the mouth for 20 s doing that, stopped by the
+    safety checks each time. The flow model drives it out forward.
     """
     robot_depth, robot_along = depth_and_along((robot.x, robot.y), goal)
     ball_depth, _ = depth_and_along(ball, goal)
     near = robot_depth > -LEAVE_ZONE and abs(robot_along) < mouth(goal)[3] / 2 + 0.2
     far = math.hypot(ball[0] - robot.x, ball[1] - robot.y) > LEAVE_BALL_DISTANCE  # a ball close behind would be hit by backing up
-    return near and far and ball_depth < robot_depth - 0.05
+    normal = mouth(goal)[2]
+    facing_in = math.cos(robot.theta) * normal[0] + math.sin(robot.theta) * normal[1] > math.cos(LEAVE_FACING)
+    return near and far and facing_in and ball_depth < robot_depth - 0.05
 
 
 def hold_poses(robot):
