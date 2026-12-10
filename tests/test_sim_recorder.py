@@ -126,9 +126,12 @@ def test_meta_and_trajectory_describe_the_episode(recorded):
 
 
 def test_recording_does_not_change_the_physics(recorded):
-    world, _, folder = recorded
-    straight_episode(world)
-    np.testing.assert_array_equal(world.state().robot, np.load(folder / "states.npz")["robot"][-1])
+    _, _, folder = recorded
+    # a fresh world, not the recorded one run again: its noise generator has moved on, and the estimator blends the noisy IMU into the robot's pose
+    fresh = World("kickoff", 0, cameras=(), render_size=SIZE)
+    straight_episode(fresh)
+    np.testing.assert_array_equal(fresh.state().robot, np.load(folder / "states.npz")["robot"][-1])
+    fresh.close()
 
 
 def test_a_recording_started_partway_through_a_run_starts_its_clock_at_zero(tmp_path):

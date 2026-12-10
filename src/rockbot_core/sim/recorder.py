@@ -83,7 +83,11 @@ class Recorder:
         self.add_row(world.state())
 
     def add_row(self, state):
+        # Reading the sensors draws IMU and LiDAR noise from the world's generator. Put it back afterwards, or recording would change the noise the run itself gets,
+        # and with the estimator blending camera fixes with the IMU, the robot's path with it.
+        saved = self.world.rng.bit_generator.state
         sensors = self.world.sensors()
+        self.world.rng.bit_generator.state = saved
         self.rows.append(
             {
                 "time": state.time,

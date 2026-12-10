@@ -18,6 +18,9 @@ SLIP_BEARING = math.radians(60)  # a ball this far off the robot's heading slide
 SUBSTEPS = 5  # pushes worked out between two waypoints
 POST_CLEARANCE = BALL_RADIUS + 0.02  # a ball center closer than this to a goal post is pressed against it and stops
 PINNED_COST = 0.3  # extra cost for a plan that ends with the ball pressed against a post
+FRONT_CONE = math.radians(35)  # the V guide's mouth: a ball within this of the nose is met by the inside of the V
+SIDE_REACH = 0.21  # robot center to ball center at which the outside of a wing or the body touches the ball beside the robot
+CONTINUITY_WEIGHT = 0.3  # cost per meter that a plan strays from the previous one, so the robot does not switch between fast and slow plans every replan
 
 
 def segment_twist(a, b, dt):
@@ -64,6 +67,33 @@ def predict_ball(start, poses, ball, dt, posts=()):
     return ball, direction, pushing, False
 
 
+def side_contact(start, poses, ball, dt):
+    """Return True if the plan closes in on the ball from the side, where the outside of the V's wing would slap it away.
+
+    On Lemon (Dec 9) a ball beside the robot was knocked sideways by the outer end of the guide while the robot turned to line up. Only approaching counts:
+    a robot already beside the ball that moves away from it, or turns its nose toward it from a standstill without closing in, is fine.
+    """
+    ball = np.asarray(ball, float)
+    previous, before = start, None
+    for pose in poses:
+        v, w = segment_twist(previous, pose, dt)
+        for k in range(1, SUBSTEPS + 1):
+            p = integrate(previous, v, w, k * dt / SUBSTEPS)
+            offset = ball - (p.x, p.y)
+            distance = float(np.linalg.norm(offset))
+            bearing = abs(wrap(math.atan2(offset[1], offset[0]) - p.theta))
+            beside = FRONT_CONE < bearing < math.radians(120)
+            if beside and before is not None and distance < SIDE_REACH and distance < before - 1e-4:
+                return True  # closing in on the ball from the side
+            if beside and before is not None and distance < CONTACT + 0.01 and distance <= before + 1e-4:
+                return True  # pressing on a ball that sits against the side of the V
+            if distance < CONTACT and bearing <= FRONT_CONE:
+                return False  # the ball is caught in the V and rides with the nose from here on
+            before = distance
+        previous = pose
+    return False
+
+
 def plan_score(start, poses, ball, goal, dt):
     """Lower is better: how far the predicted ball ends from a point 10 cm inside the goal mouth.
 
@@ -89,12 +119,25 @@ def plan_score(start, poses, ball, goal, dt):
 def rank(start, candidates, ball, goal, dt, previous=None):
     """Order candidate plans best first.
 
-    Plans that push the ball come first, by plan_score. The rest follow, closest to the previous plan first, so the robot does not switch between ways around the ball; without a previous plan they keep their sampled order.
+    Plans that would slap the ball with the side of the guide go last. Of the rest, plans that push the ball come first, by plan_score plus CONTINUITY_WEIGHT times how far
+    they stray from the previous plan; the others follow, closest to the previous plan first, so the robot does not switch between ways around the ball or between fast and slow plans.
+    Without a previous plan they keep their sampled order.
     """
-    scores = [plan_score(start, [Pose2D(*p) for p in c], ball, goal, dt) for c in candidates]
-    touching = sorted((i for i, s in enumerate(scores) if s is not None), key=lambda i: scores[i])
-    rest = [i for i, s in enumerate(scores) if s is None]
+    plans = [[Pose2D(*p) for p in c] for c in candidates]
+    scores = [plan_score(start, plan, ball, goal, dt) for plan in plans]
+    slaps = [side_contact(start, plan, ball, dt) for plan in plans]
+    stray = [0.0] * len(candidates)
     if previous is not None:
         previous = np.asarray(previous, float)[:, :2]
-        rest.sort(key=lambda i: np.linalg.norm(np.asarray(candidates[i])[:, :2] - previous))
-    return touching + rest
+        # the previous plan is one replan (about one waypoint) old, so compare each candidate against it shifted one waypoint on
+        shifted = np.vstack([previous[1:], previous[-1:]])
+        stray = [float(np.mean(np.linalg.norm(np.asarray(c)[:, :2] - shifted, axis=1))) for c in candidates]
+
+    def order(indices):
+        touching = sorted((i for i in indices if scores[i] is not None), key=lambda i: scores[i] + CONTINUITY_WEIGHT * stray[i])
+        rest = [i for i in indices if scores[i] is None]
+        if previous is not None:
+            rest.sort(key=lambda i: stray[i])
+        return touching + rest
+
+    return order([i for i in range(len(candidates)) if not slaps[i]]) + order([i for i in range(len(candidates)) if slaps[i]])

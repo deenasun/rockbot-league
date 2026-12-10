@@ -32,6 +32,7 @@ dist/
 .ruff_cache/
 .superpowers/
 config/*.local.yaml
+config/*.local.json
 *.bag
 *.db3
 *.mcap

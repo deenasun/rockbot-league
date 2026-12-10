@@ -134,6 +134,7 @@ class Limits:
     ball_radius: float = BALL_RADIUS
     plan_speed_tolerance: float = 0.1  # how far a plan may exceed the speed limits; commands are clipped anyway
     max_lateral_step: float = 0.015  # most a plan may slide sideways between two waypoints, in meters
+    wall_scan_margin: float = 0.05  # LiDAR points this close to a field wall, or beyond it, are the wall, not obstacles
     goal_scan_margin: float = 0.08  # LiDAR points this close to the goal frame or behind its line are the goal itself, not obstacles
 
     def __post_init__(self):

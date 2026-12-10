@@ -63,6 +63,22 @@ def outside_goal(hits, robot, goal, margin):
     return hits[~on_goal]
 
 
+def inside_walls(hits, robot, limits):
+    """Drop LiDAR points on or beyond the field walls: further from the field's center than its half-size less `limits.wall_scan_margin`.
+
+    The walls' positions are known from the field calibration, and the footprint checks already keep the robot off them. On Lemon (Dec 9) a robot in a corner,
+    facing a ball in the middle of a valid field, would not move at all, which is what a LiDAR that sees the walls within the obstacle radius does.
+    """
+    if len(hits) == 0:
+        return hits
+    c, s = math.cos(robot.theta), math.sin(robot.theta)
+    x = robot.x + c * hits[:, 0] - s * hits[:, 1]
+    y = robot.y + s * hits[:, 0] + c * hits[:, 1]
+    margin = limits.wall_scan_margin
+    inside = (np.abs(x) < limits.field_width / 2 - margin) & (np.abs(y) < limits.field_height / 2 - margin)
+    return hits[inside]
+
+
 def checked_plan(propose, state, limits, fallback, name):
     """Check a planner's proposal and use `fallback` instead if the check fails.
 
@@ -203,6 +219,7 @@ class Navigator:
             return self._stop("nonfinite scan point", now)
         r = state.robot
         hits = outside_goal(hits, r, state.goal, limits.goal_scan_margin)
+        hits = inside_walls(hits, r, limits)
         # Grow the robot's radius by the farthest it could have driven since the scan was taken, to stay on the safe side.
         inflation = limits.robot_radius + limits.margin + limits.max_linear * (now - scan.stamp)
         c, s = math.cos(r.theta), math.sin(r.theta)

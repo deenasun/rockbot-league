@@ -163,3 +163,25 @@ def test_carried_ball_behind_the_robot_from_the_camera_stays_carried():
         est.observe(stamp, robot=robot)
         est.ball_missing(stamp, camera, 0.21)
     assert est.guide_offset is not None
+
+
+def test_a_wobbling_tag_is_smoothed_and_a_glitch_is_dropped():
+    from rockbot_core.estimation import RELOCK_AFTER, Estimator
+
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    est.observe(0.0, robot=Pose2D(0.0, 0.0, 0.0), ball=(0.5, 0.0), goal=((1.0, -0.2), (1.0, 0.2)))
+    t = 0.0
+    for k in range(1, 6):  # standing still, the tag's heading wobbles 0.1 rad either way
+        t = 0.05 * k
+        est.update_odometry(t, 0.0, 0.0)
+        est.observe(t, robot=Pose2D(0.0, 0.0, 0.1 if k % 2 else -0.1), ball=(0.5, 0.0))
+    assert abs(est.predict(t).robot.theta) < 0.06
+    # one frame far off is a glitch: the estimate stays put
+    est.update_odometry(t + 0.05, 0.0, 0.0)
+    est.observe(t + 0.05, robot=Pose2D(0.4, 0.0, 0.0))
+    assert est.predict(t + 0.05).robot.x < 0.05
+    # but several agreeing frames mean the robot really is there
+    for k in range(2, RELOCK_AFTER + 1):
+        est.update_odometry(t + 0.05 * k, 0.0, 0.0)
+        est.observe(t + 0.05 * k, robot=Pose2D(0.4, 0.0, 0.0))
+    assert est.predict(t + 0.05 * RELOCK_AFTER).robot.x == 0.4

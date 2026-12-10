@@ -52,3 +52,19 @@ def test_slipping_the_ball_past_the_post_ranks_above_pinning_it():
     into_post = np.array([[p.x, p.y, p.theta] for p in straight(start, 0.0)])
     into_mouth = np.array([[p.x, p.y, p.theta] for p in straight(start, -0.6)])
     assert rank(start, [into_post, into_mouth], ball, GOAL, 0.25)[0] == 1
+
+
+def test_closing_in_on_a_ball_beside_the_robot_counts_as_a_side_slap():
+    import math
+
+    from rockbot_core.learning.push_model import side_contact
+
+    robot = Pose2D(0.0, 0.0, 0.0)
+    beside = (0.05, 0.17)  # ball off the robot's left front, outside the V
+    turn_in = [Pose2D(0.02 * k, 0.01 * k, 0.15 * k) for k in range(1, 9)]  # drive forward while turning left into it
+    assert side_contact(robot, turn_in, beside, 0.25)
+    away = [Pose2D(-0.03 * k, 0.0, 0.0) for k in range(1, 9)]
+    assert not side_contact(robot, away, beside, 0.25)
+    ahead = (0.3, 0.0)
+    straight = [Pose2D(0.03 * k, 0.0, 0.0) for k in range(1, 9)]
+    assert not side_contact(robot, straight, ahead, 0.25)  # a ball met by the inside of the V is a push, not a slap

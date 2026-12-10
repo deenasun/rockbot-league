@@ -40,6 +40,8 @@ limits:
   max_lateral_step: 0.04         # meters a plan may slide sideways between two waypoints
   robot_prediction_timeout: 2.0  # seconds the robot may go unseen before the robot stops
   ball_prediction_timeout: 8.0   # seconds the ball may go unseen, such as behind the robot while it pushes
+  scan_timeout: 0.5              # the LiDAR spins at about 5 Hz, and a 0.3 s limit stops the robot between scans; the obstacle check already grows with scan age
+  state_timeout: 0.5             # a 1080p frame takes a while to process, and a 0.4 s limit stops the robot when one runs long
 ```
 
 ### 3. The model, its dependencies and SSH
@@ -80,7 +82,7 @@ cd ~/rockbot-league && export ROS_DOMAIN_ID=24 && source scripts/lab_env.sh
 while true; do python3 scripts/tag_check.py --config config/field.local.yaml | tail -1 | grep -o "missing.*"; done
 ```
 
-It prints the tags the tracker can't see. Move or turn the robot until it prints `missing none`, then press Ctrl-C.
+It prints the tags the tracker can't see. Move or turn the robot until it prints `missing none`, then press Ctrl-C. The tracker measures the field once it has seen each corner tag 10 times, in any frames (the state says "measuring the field" and names the tags it still needs). If a tag stays hidden, after about 3 s it reuses the last full measurement, saved in `config/field_measurement.local.json`, as long as the tags it can see still sit where that measurement puts them.
 
 ### 2. Check the preview
 
@@ -109,14 +111,15 @@ The planner status starts with what is driving:
 
 | Planner | Means |
 | --- | --- |
-| `flow` | The flow model's best of 16 sampled plans, ranked by where a simple push model says each sends the ball. |
+| `flow` | The flow model's best of 16 sampled plans. Plans that would hit the ball with the side of the guide rank last; the rest rank by where a simple push model says each sends the ball, favoring plans close to the previous one. The robot walks the chosen path at a steady speed, at most 22 cm/s, and 15 cm/s with the ball in the V. |
+| `clear` | The ball is beside the robot, and every sampled plan would slap it with the side of the guide. The robot steps about 15 cm straight away from it, then lines up again. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
 | `guard` | The ball reached the goal line on the robot's front, but no push in stays between the posts. Turning would drag the ball back out with the V guide, so the robot backs straight off 20 cm and tries again. |
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 
-To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored` and `guard`), `stuck_recovery:=false` or `flow_candidates:=1`.
+To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored` and `guard`), `stuck_recovery:=false`, `side_clearing:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`.
 
 ## When something goes wrong
 
@@ -128,7 +131,9 @@ To turn one of these off, add it after the `--`: `finish_push:=false` (turns off
 | Tags flicker or go missing | Use the tag check in Terminal 2. In dim light, raise `exposure_time_absolute` in `config/overhead_camera_controls.txt`. The LiDAR dome can hide a corner tag when the robot is near the far wall. |
 | "missing or stale odometry support" | Charge the battery. |
 | "stale or future observation" | The ball or robot has been out of view longer than its prediction timeout (one-time setup, step 2). |
-| "obstacle on planned path" | `python3 scripts/scan_check.py` prints every LiDAR check for one scan. LiDAR points on the goal frame are ignored. |
+| "obstacle on planned path" | `python3 scripts/scan_check.py` prints every LiDAR check for one scan. LiDAR points on the goal frame and the field walls are ignored. |
+| The robot won't move although tracking is valid | Press `s` and read the navigator status: it names what stops the robot. `python3 scripts/drive_report.py` tallies it over a whole drive. |
+| The robot goes, stops and goes, or changes speed | `python3 scripts/drive_report.py` while it drives: it tallies the navigator's stop reasons and the planner that drove, and measures how old the camera state and LiDAR scans are. Ages near `state_timeout` or `scan_timeout` mean those limits are too tight (one-time setup, step 2). |
 | Plans keep falling back to `geometric` | `python3 scripts/plan_check.py` samples flow plans for the live state and prints the check each one fails. |
 | A warning that the robot clock is ahead or behind | Sync the robot's and the workstation's clocks; the navigator rejects stale and future timestamps. |
 

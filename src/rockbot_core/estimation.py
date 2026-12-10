@@ -1,6 +1,8 @@
 """Estimate where the robot and ball are between camera frames.
 
-Each camera observation resets the robot's position and heading. Between observations, the estimator moves the robot forward using wheel odometry speeds and the IMU's turning rate. Predictions are only allowed for a limited time after the last observation.
+Between observations, the estimator moves the robot forward using wheel odometry speeds and the IMU's turning rate. Each camera observation of the robot is blended with that prediction rather than replacing it:
+on Lemon (Dec 9) the robot tag's pose wobbled by a centimeter or two and a few degrees from frame to frame, and steering straight from each raw fix made the robot jitter. A fix far from the prediction is a tag glitch and is dropped,
+unless several in a row agree, which means the robot really is somewhere else (picked up and moved, say). Predictions are only allowed for a limited time after the last observation.
 
 Publishing a prediction does not count as a new observation: the age of each source still tells you how long ago the camera, odometry or IMU last reported.
 """
@@ -12,7 +14,7 @@ import numpy as np
 
 from .control import fresh
 from .field import BALL_RADIUS, ROBOT_RADIUS
-from .geometry import integrate
+from .geometry import integrate, wrap
 from .types import Pose2D, State
 
 # A ball last seen this close to the robot, and not behind it, is in its guide: the overhead camera loses it behind the robot while pushing, and the last sliver it sees sits against the robot's side. So the hidden ball is carried along dead ahead, touching the front, instead of left where it was last seen. Dead ahead, not at the angle it was last seen: a ball carried at a fixed angle turns with the robot, so the robot turns toward it forever (Dec 6 lab video).
@@ -21,6 +23,11 @@ GUIDE_BEHIND = 0.03  # how far behind the axle a last sighting may be
 CARRY_AFTER = 0.2  # seconds unseen before the ball is assumed to ride in the guide
 EXTRAPOLATE_FOR = 0.4  # most seconds a free ball keeps moving at its last velocity
 LOST_AFTER = 3  # camera frames in a row with the guide in plain view and no ball before the carried ball counts as lost
+POSITION_GAIN = 0.35  # share of each camera fix's position blended into the odometry prediction
+HEADING_GAIN = 0.25  # the same for heading, which the tag measures worse and the IMU tracks better
+GLITCH_DISTANCE = 0.12  # a fix this far from the prediction is a tag glitch
+GLITCH_ANGLE = 0.5  # radians; likewise for heading
+RELOCK_AFTER = 3  # glitch-sized fixes in a row, agreeing with each other, mean the robot really moved there
 ROBOT_SHADOW_RADIUS = 0.12  # the robot as a cylinder this wide, for working out what it hides from the camera
 
 
@@ -41,12 +48,14 @@ def hidden_by_robot(camera, robot, ball, robot_height, ball_radius=BALL_RADIUS):
 
 
 class Estimator:
-    def __init__(self, limits, frame="field"):
-        self.limits, self.frame = limits, frame
+    def __init__(self, limits, frame="field", smooth=True):
+        self.limits, self.frame, self.smooth = limits, frame, smooth
         self.reset()
 
     def reset(self):
         self.robot = self.ball = self.goal = self.defender = None
+        self.camera_robot = None  # the last raw camera fix, kept for training data
+        self.glitches = []
         self.robot_stamp = self.ball_stamp = -1.0
         self.ball_velocity = np.zeros(2)
         self.guide_offset = None
@@ -78,7 +87,7 @@ class Estimator:
         if robot is not None and stamp > self.robot_stamp:
             if not all(math.isfinite(x) for x in (robot.x, robot.y, robot.theta)):
                 raise ValueError("nonfinite robot observation")
-            self.robot, self.robot_stamp = robot, stamp
+            self._observe_robot(stamp, robot)
         if ball is not None and stamp > self.ball_stamp:
             point = np.asarray(ball, float)
             if point.shape != (2,) or not np.isfinite(point).all():
@@ -101,6 +110,44 @@ class Estimator:
         if goal is not None:
             self.goal = tuple(map(tuple, goal))
         self.defender = None if defender is None else tuple(defender)
+
+    def _observe_robot(self, stamp, robot):
+        """Blend a camera fix of the robot with the odometry prediction, or drop it as a glitch."""
+        predicted = None
+        if self.smooth and self.robot is not None and fresh(self.robot_stamp, stamp, self.limits.robot_prediction_timeout):
+            predicted = self._dead_reckon(stamp)
+        if predicted is None:
+            self.robot, self.robot_stamp, self.camera_robot, self.glitches = robot, stamp, robot, []
+            return
+        dx, dy = robot.x - predicted.x, robot.y - predicted.y
+        turn = wrap(robot.theta - predicted.theta)
+        if math.hypot(dx, dy) > GLITCH_DISTANCE or abs(turn) > GLITCH_ANGLE:
+            agree = [g for g in self.glitches if math.hypot(g.x - robot.x, g.y - robot.y) <= GLITCH_DISTANCE / 2 and abs(wrap(g.theta - robot.theta)) <= GLITCH_ANGLE / 2]
+            self.glitches = agree + [robot]
+            if len(self.glitches) < RELOCK_AFTER:
+                return  # keep predicting from the last good fix
+            self.robot, self.robot_stamp, self.camera_robot, self.glitches = robot, stamp, robot, []
+            return
+        self.glitches = []
+        self.robot = Pose2D(predicted.x + POSITION_GAIN * dx, predicted.y + POSITION_GAIN * dy, wrap(predicted.theta + HEADING_GAIN * turn))
+        self.robot_stamp, self.camera_robot = stamp, robot
+
+    def _dead_reckon(self, stamp):
+        """The last robot fix moved forward to `stamp` with odometry and the IMU, or None if they have a gap."""
+        robot = self.robot
+        if stamp <= self.robot_stamp + 1e-6:
+            return robot
+        if self._velocity(stamp) is None:
+            return None
+        boundaries = sorted(
+            {self.robot_stamp, stamp, *(row[0] for history in self.motion.values() for row in history if self.robot_stamp < row[0] < stamp)}
+        )
+        for a, b in itertools.pairwise(boundaries):
+            twist = self._velocity(a)
+            if twist is None:
+                return None
+            robot = integrate(robot, *twist, b - a)
+        return robot
 
     def ball_missing(self, stamp, camera, robot_height):
         """Call when a camera frame shows no ball. A carried ball that the robot could not be hiding has fallen out of the guide.
@@ -145,24 +192,11 @@ class Estimator:
             if velocity is None:
                 reason = "missing or stale odometry support"
             else:
-                boundaries = sorted(
-                    {
-                        self.robot_stamp,
-                        stamp,
-                        *(
-                            row[0]
-                            for history in self.motion.values()
-                            for row in history
-                            if self.robot_stamp < row[0] < stamp
-                        ),
-                    }
-                )
-                for a, b in itertools.pairwise(boundaries):
-                    twist = self._velocity(a)
-                    if twist is None:
-                        reason = "gap in odometry support"
-                        break
-                    robot = integrate(robot, *twist, b - a)
+                moved = self._dead_reckon(stamp)
+                if moved is None:
+                    reason = "gap in odometry support"
+                else:
+                    robot = moved
         unseen = max(0.0, stamp - self.ball_stamp)
         ball_velocity = self.ball_velocity
         if self.ball is None:
@@ -183,7 +217,7 @@ class Estimator:
             valid=not reason,
             reason=reason,
             frame=self.frame,
-            robot_observed_pose=self.robot,
+            robot_observed_pose=self.camera_robot,
             robot_velocity=velocity or (0, 0),
             defender=self.defender,
             robot_observed_stamp=self.robot_stamp,

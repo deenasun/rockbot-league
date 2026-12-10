@@ -60,8 +60,8 @@ def aim_point(ball, goal):
 def finish_poses(robot, ball, goal, dt=WAYPOINT_DT):
     """Return eight poses that finish the goal, or None if no slow arc is predicted to.
 
-    Each candidate drives at FINISH_SPEED along one constant arc. A ball sitting in the V guide (within V_CAPTURE of the nose) rides at the nose wherever the robot goes, so its arcs are gentle:
-    with the V on, any turn carries the ball sideways. A ball further off the nose is pushed as push_model pushes it, straight away from the robot's center.
+    Each candidate drives at FINISH_SPEED along one constant arc. Only a ball sitting in the V guide (within V_CAPTURE of the nose) is pushed: it rides at the nose wherever the robot goes, so the arcs are gentle,
+    because with the V on any turn carries the ball sideways. Pushing a ball further off the nose would slap it with the outside of a wing.
     An arc that would carry the ball outside the posts once it reaches the goal line is thrown out, because that is the swipe that took balls back out of the goal on Lemon (Dec 7).
     The robot stops where the ball reaches STOP_DEPTH, with the last step cut short, and the remaining waypoints repeat that pose. Of the arcs that leave the ball finished, the one ending it closest to the aim point wins.
     """
@@ -72,11 +72,11 @@ def finish_poses(robot, ball, goal, dt=WAYPOINT_DT):
     if not against_front(robot, ball):
         return None
     offset = ball - (robot.x, robot.y)
-    carried = abs(wrap(math.atan2(offset[1], offset[0]) - robot.theta)) <= V_CAPTURE
-    rate = CARRIED_TURN_RATE if carried else MAX_TURN_RATE
+    if abs(wrap(math.atan2(offset[1], offset[0]) - robot.theta)) > V_CAPTURE:
+        return None  # the ball sits outside the V, where pushing it is a slap (Dec 9), so the flow model lines up again first
     best, best_cost = None, math.inf
-    for w in np.linspace(-rate, rate, 9):
-        poses, end = _arc(robot, ball, goal, float(w), dt, carried)
+    for w in np.linspace(-CARRIED_TURN_RATE, CARRIED_TURN_RATE, 9):
+        poses, end = _arc(robot, ball, goal, float(w), dt, True)
         if end is None or not finished(end, goal):
             continue
         cost = float(np.linalg.norm(end - aim_point(end, goal)))

@@ -12,6 +12,7 @@ class ConfiguredNode(Node):
         path = self.declare_parameter("config_path", "").value
         if not path:
             raise ValueError("pass an absolute field YAML via config_path (or launch config:=...)")
+        self.config_path = path
         self.cfg = load_config(path)
         self.limits = limits_from_config(self.cfg)
 

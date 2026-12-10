@@ -173,3 +173,22 @@ def test_lidar_points_on_the_goal_frame_do_not_stop_a_push_but_others_do():
 
     kept = outside_goal(np.array(goal_points + ((0.12, 0.0),)), s.robot, s.goal, 0.08)
     assert kept.tolist() == [[0.12, 0.0]]
+
+
+def test_lidar_points_on_the_walls_do_not_freeze_a_robot_in_a_corner():
+    # robot in the far left corner, facing the middle of the field; the scan sees the two walls right beside it
+    heading = math.atan2(0.57, 0.82)
+    s = state(pose=Pose2D(-0.82, -0.57, heading))
+    c, si = math.cos(heading), math.sin(heading)
+
+    def robot_frame(x, y):
+        dx, dy = x + 0.82, y + 0.57
+        return (c * dx + si * dy, -si * dx + c * dy)
+
+    walls = tuple(robot_frame(-1.0, y) for y in (-0.7, -0.6, -0.5)) + tuple(robot_frame(x, -0.75) for x in (-0.9, -0.8, -0.7))
+    ahead = Trajectory(s.stamp, s.robot, tuple(Pose2D(-0.82 + 0.025 * i * c, -0.57 + 0.025 * i * si, heading) for i in range(1, 9)))
+    nav = Navigator(Limits())
+    assert nav.step(s, ahead, Scan(10.0, walls), 10.0).reason == ""
+    # a box in the field right in front of it still stops it
+    nav = Navigator(Limits())
+    assert nav.step(s, ahead, Scan(10.0, walls + ((0.12, 0.0),)), 10.0).reason.startswith("obstacle")

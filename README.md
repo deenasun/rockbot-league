@@ -60,7 +60,10 @@ Follow [the lab runbook](docs/lab-runbook.md) top to bottom: a one-time setup (`
 
 On the robot, the flow planner gets three additions the sim did not need:
 
-- **Best of 16.** Each replan samples 16 plans and tries them in the order a simple push model ranks them, by how close each would leave the ball to the goal.
+- **Best of 16.** Each replan samples 16 plans and tries them in the order a simple push model ranks them, by how close each would leave the ball to the goal. Plans that would hit the ball with the side of the guide go last, and plans close to the previous one are favored.
+- **Steady speed.** The chosen plan's path is walked at a speed that changes smoothly and is capped, lower with the ball in the V, so the robot neither crawls then races nor throws the ball out of the guide.
+- **Clearing.** When the ball is beside the robot and every plan would slap it, the robot steps straight away from it and lines up again.
+- **Pose filtering.** Each camera fix of the robot is blended with odometry, and a fix far from the prediction is dropped as a tag glitch. The field is measured from the median of ten sightings of each corner tag, and a tag that stays hidden falls back to the last saved measurement.
 - **Back-off.** A ball pinned against a goal post for 3 s makes the robot back up 20 cm and try again.
 - **Finish push.** The expert the model copied braked the moment the whole ball crossed the line, so the model stops at the edge. Within 20 cm of the line, a held ball is pushed until all of it is 3 cm past, and then the robot holds still.
 

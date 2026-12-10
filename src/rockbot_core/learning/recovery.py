@@ -55,6 +55,18 @@ def back_off_poses(robot, dt=WAYPOINT_DT):
     )
 
 
+def clear_poses(robot, ball, dt=WAYPOINT_DT):
+    """Eight poses that take the robot straight away from a ball beside it, keeping its heading: back up if the ball is ahead of the axle, drive forward if it is behind.
+
+    Used when every sampled plan would slap the ball with the side of the guide (Dec 9): chasing a ball beside the robot knocked it further away each time.
+    """
+    bearing = wrap(math.atan2(ball[1] - robot.y, ball[0] - robot.x) - robot.theta)
+    direction = -1.0 if abs(bearing) <= math.pi / 2 else 1.0
+    c, s = math.cos(robot.theta), math.sin(robot.theta)
+    step = direction * BACK_SPEED * dt
+    return np.array([[robot.x + c * step * k, robot.y + s * step * k, robot.theta] for k in range(1, 9)])
+
+
 class StuckRecovery:
     def __init__(self):
         self.reset()

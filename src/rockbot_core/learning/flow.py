@@ -11,9 +11,20 @@ from ..planning import GeometricPlanner
 from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
-from .push_model import rank
+from .push_model import FRONT_CONE, SIDE_REACH, rank, side_contact
 from .finish import at_line, finish_poses, finished, hold_poses
-from .recovery import BACK_SECONDS, StuckRecovery, back_off_poses
+from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
+from .recovery import BACK_SECONDS, StuckRecovery, back_off_poses, clear_poses
+
+
+CLEAR_SECONDS = 1.5  # how long a clearing move lasts once started: about 15 cm at the back-off speed
+
+
+def beside(robot, ball):
+    """Return True if the ball is close beside the robot, outside the V's mouth, where the side of the guide would hit it."""
+    offset = np.asarray(ball, float) - (robot.x, robot.y)
+    bearing = abs(math.remainder(math.atan2(offset[1], offset[0]) - robot.theta, math.tau))
+    return float(np.linalg.norm(offset)) < SIDE_REACH + 0.04 and FRONT_CONE < bearing < math.radians(135)
 
 
 class FlowPlanner:
@@ -28,6 +39,8 @@ class FlowPlanner:
         candidates=1,
         recover=False,
         finish=False,
+        governor=False,
+        clearing=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -45,6 +58,11 @@ class FlowPlanner:
         # Push a held ball the last stretch into the goal and stop once all of it is a margin past the line (see finish).
         self.finish = finish
         self.guard_until = -math.inf
+        # Walk each flow plan's path at a smooth, capped speed instead of the sampled plan's own (see governor).
+        self.governor = governor
+        # Step away from a ball beside the robot when every sampled plan would slap it with the side of the guide (see recovery.clear_poses).
+        self.clearing = clearing
+        self.clear_until = -math.inf
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -84,6 +102,11 @@ class FlowPlanner:
                     self.last_rejection = ""
                     self.previous_poses = None
                     return plan
+        if state.stamp < self.clear_until:
+            plan = self._fixed_plan(state, clear_poses(state.robot, state.ball), "clear")
+            if plan is not None:
+                return plan
+            self.clear_until = -math.inf
         rejection = ""
         try:
             samples = np.asarray(self._sample_candidates(state), float)
@@ -93,11 +116,23 @@ class FlowPlanner:
             if len(samples) > 1:
                 order = rank(state.robot, samples, state.ball, state.goal, WAYPOINT_DT, self.previous_poses)
             # The safety check is the slow part, so check candidates best first and stop at the first that passes.
+            if self.clearing and len(samples) > 1 and beside(state.robot, state.ball) and side_contact(
+                state.robot, [Pose2D(*p) for p in samples[order[0]]], state.ball, WAYPOINT_DT
+            ):
+                # slapping plans rank last, so the best one slapping means they all do: step away from the ball and line up again
+                plan = self._fixed_plan(state, clear_poses(state.robot, state.ball), "clear")
+                if plan is not None:
+                    self.clear_until = state.stamp + CLEAR_SECONDS
+                    return plan
+            cap = CARRY_SPEED if carrying(state.robot, state.ball) else MAX_SPEED
             for index in order:
+                poses = samples[index]
+                if self.governor:
+                    poses = retime(state.robot, poses, state.robot_velocity[0], cap)
                 plan = Trajectory(
                     state.stamp,
                     state.robot,
-                    tuple(Pose2D(*p) for p in samples[index]),
+                    tuple(Pose2D(*p) for p in poses),
                     planner="flow",
                     frame=state.frame,
                 )
@@ -112,6 +147,15 @@ class FlowPlanner:
         self.fallbacks += 1
         self.previous_poses = None
         return self.fallback.plan(state)
+
+    def _fixed_plan(self, state, poses, name):
+        """A plan from fixed poses if it passes the safety check, otherwise None."""
+        plan = Trajectory(state.stamp, state.robot, tuple(Pose2D(*p) for p in poses), planner=name, frame=state.frame)
+        if validate_trajectory(plan, state, state.stamp, self.limits):
+            return None
+        self.last_rejection = ""
+        self.previous_poses = None
+        return plan
 
     def _sample_candidates(self, state):
         start = time.perf_counter()

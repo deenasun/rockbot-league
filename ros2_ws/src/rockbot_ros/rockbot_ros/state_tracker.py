@@ -1,5 +1,7 @@
 """Publish the game state from the overhead camera, filling short gaps with the robot's odometry and IMU."""
 
+import os
+
 import cv2
 from cv_bridge import CvBridge, CvBridgeError
 from nav_msgs.msg import Odometry
@@ -17,7 +19,9 @@ from .conversions import seconds, state_to_msg
 class StateTrackerNode(ConfiguredNode):
     def __init__(self):
         super().__init__("state_tracker")
-        self.tracker, self.bridge = Tracker(self.cfg), CvBridge()
+        # the last full field measurement, kept beside the field config, stands in when a corner tag stays hidden
+        saved_field = os.path.join(os.path.dirname(self.config_path), "field_measurement.local.json")
+        self.tracker, self.bridge = Tracker(self.cfg, saved_field), CvBridge()
         self.pub = self.create_publisher(GameState, "state", 1)
         self.create_subscription(Image, "image", self.on_image, qos_profile_sensor_data)
         self.create_subscription(Odometry, "odom", self.on_odometry, qos_profile_sensor_data)

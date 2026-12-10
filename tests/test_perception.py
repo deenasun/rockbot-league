@@ -8,7 +8,7 @@ import yaml
 
 from rockbot_core.config import load_config
 from rockbot_core.geometry import correct_height, field_homography, marker_pose, project_points
-from rockbot_core.perception import ColorRange, Tracker, color_blobs
+from rockbot_core.perception import FIELD_FRAMES, ColorRange, Tracker, color_blobs
 
 
 def test_oblique_camera_maps_reference_points_to_meters():
@@ -95,9 +95,18 @@ def synthetic_frame():
     return cfg, image
 
 
+def warmed_up(cfg, image):
+    """A tracker that has seen FIELD_FRAMES - 1 frames, so its next frame finishes measuring the field."""
+    tracker = Tracker(cfg)
+    for k in range(FIELD_FRAMES - 1):
+        state = tracker.update(image, 9.0 + 0.01 * k)
+        assert not state.valid and "measuring the field" in state.reason
+    return tracker
+
+
 def test_complete_frame_and_cached_geometry():
     cfg, image = synthetic_frame()
-    tracker = Tracker(cfg)
+    tracker = warmed_up(cfg, image)
     result = tracker.update(image, 10.0)
     assert result.valid, result.reason
     assert result.ball == pytest.approx((0, 0), abs=0.01)
@@ -118,7 +127,7 @@ def test_complete_frame_and_cached_geometry():
 
 def test_independent_camera_detections_and_bounded_occlusion():
     cfg, image = synthetic_frame()
-    tracker = Tracker(cfg)
+    tracker = warmed_up(cfg, image)
     assert tracker.update(image, 10).valid
     tracker.update_odometry(10, 0.1, 0)
     image[350:450, 200:300] = 255
@@ -144,3 +153,40 @@ def test_tag_ids_must_differ_and_exist_in_the_dictionary(tmp_path, tags):
     path.write_text(yaml.safe_dump(cfg))
     with pytest.raises(ValueError):
         load_config(path)
+
+
+def test_a_field_tag_hidden_for_a_while_is_measured_from_other_frames(tmp_path):
+    cfg, image = synthetic_frame()
+    hidden = image.copy()
+    hidden[60:140, 60:140] = 255  # tag 3 covered, say by the robot passing in front of it
+    tracker = Tracker(cfg)
+    stamp = 9.0
+    for k in range(FIELD_FRAMES):  # alternate: tag 3 is seen in only half the frames
+        for frame in (hidden, image):
+            stamp += 0.01
+            state = tracker.update(frame, stamp)
+    assert state.valid, state.reason
+
+
+def test_a_field_tag_hidden_all_session_falls_back_to_the_saved_measurement(tmp_path):
+    from rockbot_core.perception import SAVED_AFTER
+
+    cfg, image = synthetic_frame()
+    saved = tmp_path / "field_measurement.local.json"
+    first = Tracker(cfg, str(saved))
+    for k in range(FIELD_FRAMES):
+        state = first.update(image, 9.0 + 0.01 * k)
+    assert state.valid and saved.exists()
+    hidden = image.copy()
+    hidden[60:140, 60:140] = 255  # tag 3 never seen this session
+    second = Tracker(cfg, str(saved))
+    for k in range(SAVED_AFTER - 1):
+        assert not second.update(hidden, 9.0 + 0.01 * k).valid
+    state = second.update(hidden, 9.0 + 0.01 * SAVED_AFTER)
+    assert state.valid, state.reason
+    assert (state.robot.x, state.robot.y) == pytest.approx((-0.4475, 0), abs=0.01)
+    # without a saved measurement it keeps waiting and names the missing tag
+    third = Tracker(cfg)
+    for k in range(SAVED_AFTER + 5):
+        state = third.update(hidden, 9.0 + 0.01 * k)
+    assert not state.valid and "[3]" in state.reason

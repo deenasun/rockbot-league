@@ -47,6 +47,11 @@ class Blob:
     area: float
 
 
+FIELD_FRAMES = 10  # sightings of each field tag that its position is the median of
+SAVED_AFTER = 60  # frames of measuring, with a tag still missing, before the saved measurement may stand in (about 3 s)
+SAVED_TOLERANCE = 0.03  # meters a visible tag may sit from where the saved measurement puts it
+
+
 def color_blobs(image, color):
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     lo, hi = np.array(color.lower, np.uint8), np.array(color.upper, np.uint8)
@@ -96,11 +101,13 @@ class Tracker:
     Pass `update` the time the image was taken. Pass `predict` the time you want an estimate for. The odometry and IMU updates take the robot's own forward speed in m/s and turning rate in rad/s, not an odometry position, which would be in a different coordinate frame.
     """
 
-    def __init__(self, config):
+    def __init__(self, config, saved_field=None):
+        """`saved_field` is a JSON file that keeps the last full field measurement, for a session where a corner tag stays hidden."""
         from .config import limits_from_config
         from .estimation import Estimator
 
         self.cfg = config
+        self.saved_field = saved_field
         dictionary = getattr(cv2.aruco, config["tags"]["dictionary"])
         self.detector = cv2.aruco.ArucoDetector(
             cv2.aruco.getPredefinedDictionary(dictionary), detector_parameters()
@@ -110,6 +117,8 @@ class Tracker:
 
     def reset(self):
         self.h = self.camera = self.goal = None
+        self.corner_samples = {i: [] for i in self.cfg["field"]["corner_ids"]}  # each field tag's pixel centers until the field is measured
+        self.field_frames = 0  # frames that showed at least one field tag while measuring
         self.latest_stamp = -math.inf
         self.estimator.reset()
 
@@ -151,13 +160,9 @@ class Tracker:
             )
             corner_ids = cfg["field"]["corner_ids"]
             if self.h is None:
-                if any(i not in detected for i in corner_ids):
-                    return self.invalid(stamp, "waiting for four field tags")
-                pixels = np.array([detected[i].mean(axis=0) for i in corner_ids])
-                field = np.array(cfg["field"]["corner_xy"], float)
-                h = field_homography(pixels, field)
-                camera = camera_center_from_ground(pixels, field, k)
-                self.h, self.camera = h, camera
+                waiting = self._measure_field(detected, corner_ids, k)
+                if waiting:
+                    return self.invalid(stamp, waiting)
             h, camera = self.h, self.camera
             width, height = cfg["field"]["width"], cfg["field"]["height"]
             robot = defender = None
@@ -209,6 +214,67 @@ class Tracker:
             return self.predict(stamp)
         except (ValueError, cv2.error) as exc:
             return self.invalid(stamp, str(exc))
+
+    def _measure_field(self, detected, corner_ids, k):
+        """Collect field tag sightings and measure the field once there are enough. Returns why it is still waiting, or "" once measured.
+
+        Each tag needs FIELD_FRAMES sightings, from any frames: the camera does not move, so a tag the robot or the LiDAR dome hides for a while can be seen in other frames.
+        Each tag's position is the median of its sightings, so one frame's wobble does not stay in every position for the whole session.
+        If a tag is still missing after SAVED_AFTER frames, the last full measurement is reused, as long as the tags in view still sit where it puts them.
+        """
+        seen = [i for i in corner_ids if i in detected]
+        if not seen:
+            return "waiting for the field tags"
+        for i in seen:
+            self.corner_samples[i].append(detected[i].mean(axis=0))
+        self.field_frames += 1
+        ready = {i: np.median(np.array(self.corner_samples[i]), axis=0) for i in corner_ids if len(self.corner_samples[i]) >= FIELD_FRAMES}
+        field = np.array(self.cfg["field"]["corner_xy"], float)
+        if len(ready) == len(corner_ids):
+            pixels = np.array([ready[i] for i in corner_ids])
+            self._save_field(pixels)
+        else:
+            missing = [i for i in corner_ids if i not in ready]
+            pixels = self._saved_pixels(ready, corner_ids, field) if self.field_frames >= SAVED_AFTER else None
+            if pixels is None:
+                return f"measuring the field: tags {missing} need {FIELD_FRAMES} sightings each"
+        self.h = field_homography(pixels, field)
+        self.camera = camera_center_from_ground(pixels, field, k)
+        return ""
+
+    def _save_field(self, pixels):
+        if not self.saved_field:
+            return
+        import json
+
+        record = {"corner_ids": list(self.cfg["field"]["corner_ids"]), "corner_xy": np.asarray(self.cfg["field"]["corner_xy"], float).tolist(),
+                  "image_size": list(self.cfg["camera"]["image_size"]), "pixels": np.asarray(pixels).tolist()}
+        try:
+            with open(self.saved_field, "w") as f:
+                json.dump(record, f)
+        except OSError:
+            pass
+
+    def _saved_pixels(self, ready, corner_ids, field):
+        """The saved measurement with this session's tags filled in, or None if there is none, it is for another setup, or the tags in view disagree with it."""
+        if not self.saved_field or len(ready) < 2:
+            return None
+        import json
+
+        try:
+            with open(self.saved_field) as f:
+                record = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if (record.get("corner_ids") != list(corner_ids) or not np.allclose(record.get("corner_xy"), field)
+                or list(record.get("image_size", [])) != list(self.cfg["camera"]["image_size"])):
+            return None
+        saved = np.array(record["pixels"], float)
+        h = field_homography(saved, field)
+        for index, i in enumerate(corner_ids):
+            if i in ready and np.linalg.norm(project_points(h, [ready[i]])[0] - field[index]) > SAVED_TOLERANCE:
+                return None  # the camera or a tag has moved since the measurement was saved
+        return np.array([ready.get(i, saved[index]) for index, i in enumerate(corner_ids)])
 
     @staticmethod
     def _inside(point, width, height, goal_depth=0):
