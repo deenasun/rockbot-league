@@ -52,7 +52,8 @@ SAVED_AFTER = 60  # frames of measuring, with a tag still missing, before the sa
 SAVED_TOLERANCE = 0.03  # meters a visible tag may sit from where the saved measurement puts it
 
 
-def color_blobs(image, color):
+def color_mask(image, color):
+    """The pixels inside the HSV range, with specks opened away. A hue range whose lower bound is above its upper bound wraps through red."""
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     lo, hi = np.array(color.lower, np.uint8), np.array(color.upper, np.uint8)
     if lo[0] > hi[0]:
@@ -60,7 +61,11 @@ def color_blobs(image, color):
         mask |= cv2.inRange(hsv, np.array([0, lo[1], lo[2]], np.uint8), hi)
     else:
         mask = cv2.inRange(hsv, lo, hi)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+
+def color_blobs(image, color):
+    mask = color_mask(image, color)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     blobs = []
     for contour in contours:
@@ -113,6 +118,7 @@ class Tracker:
             cv2.aruco.getPredefinedDictionary(dictionary), detector_parameters()
         )
         self.estimator = Estimator(limits_from_config(config), config["field"]["frame"], smooth=smooth)
+        self.front = None  # the front-camera ball finder, made on the first front frame
         self.reset()
 
     def reset(self):
@@ -135,6 +141,21 @@ class Tracker:
 
     def update_imu(self, stamp, angular):
         return self.estimator.update_imu(stamp, angular)
+
+    def update_front(self, image, stamp):
+        """Find the ball in one front-camera frame and give it to the estimator. Returns the FrontBall it found, or None.
+
+        Pass the time the frame was taken. See front_camera for the detection and Estimator.observe_front for how it is used.
+        """
+        from .front_camera import FrontCamera
+
+        if self.front is None:
+            self.front = FrontCamera(self.cfg)
+        if not math.isfinite(stamp):
+            return None
+        ball = self.front.detect(image)
+        self.estimator.observe_front(stamp, None if ball is None else (ball.forward, ball.left))
+        return ball
 
     def update(self, image, stamp):
         cfg = self.cfg

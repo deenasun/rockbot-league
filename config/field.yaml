@@ -42,3 +42,15 @@ limits:
   linear_accel: 0.4
   angular_accel: 2.5
 
+front_camera:
+  # The robot's own C922, low on its front inside the V guide; used only with front_camera:=true.
+  # Every number is a guess from a photo of Lemon: measure them (docs/lab-runbook.md, "Front camera").
+  image_size: [320, 180]  # what a calibrated matrix is for; without one any size works
+  matrix: null  # 3x3 intrinsics from a calibration; null works them out from horizontal_fov
+  distortion: [0.0, 0.0, 0.0, 0.0, 0.0]
+  horizontal_fov: 70.0  # degrees across; the C922's in a 16:9 mode (its 4:3 modes crop the sides)
+  position: [0.07, 0.0, 0.03]  # lens from the axle middle: [forward, left, up], meters
+  yaw: 0.0  # degrees the lens points left of the nose
+  pitch: 0.0  # degrees the lens points down from level
+  lower: null  # the ball's HSV range for this camera, if it needs its own; null uses ball.lower and ball.upper
+  upper: null

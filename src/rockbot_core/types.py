@@ -47,6 +47,10 @@ class State:
     defender: tuple[float, float] | None = None
     robot_observed_stamp: float | None = None
     ball_observed_stamp: float | None = None
+    # The robot's own front camera: the time of its latest frame (None without a front camera), and the ball it saw, (forward, left) in meters from the
+    # middle of the axle, or None when its latest frames do not show the ball. The flow planner checks its expectations against these (learning/flow.py).
+    front_stamp: float | None = None
+    front_ball: tuple[float, float] | None = None
 
     def __post_init__(self):
         if self.robot_observed_pose is None:
@@ -72,6 +76,8 @@ class State:
                 *(self.defender if self.defender is not None else ()),
                 self.robot_observed_stamp,
                 self.ball_observed_stamp,
+                *(() if self.front_stamp is None else (self.front_stamp,)),
+                *(self.front_ball if self.front_ball is not None else ()),
                 *(
                     (
                         self.robot_observed_pose.x,

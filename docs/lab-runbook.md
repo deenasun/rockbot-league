@@ -54,6 +54,31 @@ git show origin/sim-flow-policy:models/flow-v1.pt > models/flow-v1.pt
 ssh-copy-id lemon@lemon      # optional: lets lab_session.sh start the robot base itself
 ```
 
+### 4. The front camera (optional)
+
+The C922 on the robot's front sees the ball from inside the V. With it, the tracker measures where the ball sits relative to the robot's nose directly, rather than as the difference of two overhead estimates. Without it nothing changes.
+
+1. **Where it plugs in.** On the robot: install `usb_cam` there once (`ssh lemon@lemon`, then `sudo apt install ros-humble-usb-cam`) and run `ssh-copy-id lemon@lemon`, and the session starts the camera over SSH. On the workstation: find its device with `v4l2-ctl --list-devices`. Either way it streams 320x180 at 15 fps (`config/front_camera.yaml`).
+2. **Measure the mounting.** With a ruler, measure the lens from the middle of the wheel axle and put it in `front_camera.position` in `config/field.local.yaml` as `[forward, left, height]` in meters. Set `ball.radius` to half the ball's diameter; a pickleball's is about 0.037.
+3. **Check it at taped spots.** Start a session with `--front-camera` (below). Put the ball on tape measured from the middle of the axle and run, for example:
+
+```bash
+python3 scripts/front_check.py --at 0.30 0      # dead ahead, 30 cm from the axle
+python3 scripts/front_check.py --at 0.30 0.12   # 12 cm to the left
+python3 scripts/front_check.py --at 0.50 0
+```
+
+It prints where it sees the ball, the bearing and distance from the lens beside the tape's, and the blob's radius in pixels. Fix the numbers in this order:
+
+| The check shows | Fix |
+| --- | --- |
+| Dead ahead, the bearing from the lens differs from the tape's | Add the bearing difference, tape minus seen, to `front_camera.yaw` (degrees, left positive) |
+| A ball to the side reads too few degrees from the lens | Raise `front_camera.horizontal_fov`; too many, lower it |
+| The distance from the lens is off by the same percentage at 30 and 50 cm | Multiply `ball.radius` by tape over seen |
+| The distance is off by the same centimeters at 30 and 50 cm | Add the difference, tape minus seen, to the forward value of `front_camera.position` |
+
+When it finds no ball, it lists each ball-colored blob and why it was rejected. "Not on the floor" means the height in `position` or `front_camera.pitch` (degrees the lens tilts down) is off. With no ball-colored pixels at all, save a frame with `--save front.png`, run `scripts/color_hsv.py front.png`, and put the range it suggests under `front_camera` as `lower` and `upper`.
+
 ## Every session
 
 Charge the robot's battery first: a low battery stops odometry, and the planner then waits with "missing or stale odometry support".
@@ -73,6 +98,8 @@ ros2 launch turtlebot3_bringup robot.launch.py
 cd ~/rockbot-league && git pull && export ROS_DOMAIN_ID=24 && source scripts/lab_env.sh
 bash scripts/lab_session.sh lemon -- planner_kind:=flow checkpoint:="$PWD/models/flow-v1.pt"
 ```
+
+Add `--front-camera` before the `--` to use the robot's front camera (one-time setup step 4), or `--front-camera /dev/video2` with its device if it is plugged into the workstation.
 
 `lab_session.sh` rebuilds what changed since your last pull, finds the robot base (it prints "/odom is already publishing" when Terminal 3 is up), checks the robot's topics, TF and clock, starts the camera and `rqt_image_view`, and starts everything in **preview**: the system runs but the robot does not move. Starting the camera, it stops any `usb_cam` of yours left over from an earlier session and sets the fixed exposure in `config/overhead_camera_controls.txt` (look for the `camera controls:` line). Logs go to `data/sessions/<timestamp>/`.
 

@@ -43,6 +43,10 @@ def load_config(path):
         for value in (cfg["ball"]["radius"], cfg["tags"]["robot_height"]):
             if not math.isfinite(value) or value < 0:
                 raise ValueError("heights must be finite and nonnegative")
+        if cfg.get("front_camera") is not None:
+            from .front_camera import FrontCamera
+
+            FrontCamera(cfg)  # an optional block; missing keys take the defaults in front_camera.DEFAULTS
         return cfg
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"incomplete field configuration: {exc}") from exc

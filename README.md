@@ -25,7 +25,7 @@ The field is 2.0 m along x and 1.5 m along y, with the origin at its center and 
 
 | Part | What it does |
 | --- | --- |
-| Perception | Finds the ball and goal by color and locates printed tags. It measures the field and goal once and keeps those measurements until you reset them. |
+| Perception | Finds the ball and goal by color and locates printed tags. It measures the field and goal once and keeps those measurements until you reset them. An optional camera on the robot's front finds the ball relative to the robot's nose. |
 | Estimation | Combines camera positions with wheel odometry and the IMU, so the robot can keep moving for a moment when the camera loses sight of the robot or ball. |
 | Planning | The geometric planner, the scripted expert, or the learned flow planner. |
 | Navigation | Checks the path and sensor timestamps, limits speed, acceleration and turning, and reports why it stops. |
@@ -37,6 +37,7 @@ The field is 2.0 m along x and 1.5 m along y, with the origin at its center and 
 flowchart LR
   Camera[Overhead camera] --> Tracker[Color + tag tracker]
   Tracker --> Estimator[Estimator]
+  Front[Front camera, optional] --> Estimator
   Odom[Wheel odometry + IMU] --> Estimator
   Estimator --> State[Timestamped field state]
   State --> Planner[Geometric, scripted or flow planner]
@@ -64,6 +65,7 @@ On the robot, the flow planner gets three additions the sim did not need:
 - **Steady speed.** The chosen plan's path is walked at a speed that changes smoothly and is capped, lower with the ball in the V, so the robot neither crawls then races nor throws the ball out of the guide.
 - **Dribble.** Once the ball sits in the V, the robot carries it toward the goal along gentle arcs that keep it in the V and inside the lines, instead of leaving a held ball to the flow model.
 - **Realign.** When the ball slips out of the V to the side, the robot reverses along an arc that swings its nose back to the ball instead of circling it.
+- **Front camera** (`--front-camera`, off by default). A camera inside the V measures the ball relative to the nose. Within 50 cm that measurement sets the ball's position, so a ball the robot hides from the overhead camera is still seen.
 - **Pose filtering.** Each camera fix of the robot is blended with odometry, and a fix far from the prediction is dropped as a tag glitch. The field is measured from the median of ten sightings of each corner tag, and a tag that stays hidden falls back to the last saved measurement.
 - **Back-off.** A ball pinned against a goal post for 3 s makes the robot back up 20 cm and try again.
 - **Finish push.** The expert the model copied braked the moment the whole ball crossed the line, so the model stops at the edge. Within 20 cm of the line, a held ball is pushed until all of it is 3 cm past, and then the robot holds still.

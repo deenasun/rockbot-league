@@ -18,3 +18,10 @@ builtin_interfaces/Time robot_observed_stamp
 builtin_interfaces/Time ball_observed_stamp
 # The robot pose the camera last actually saw. Training labels use it instead of the predicted pose.
 geometry_msgs/Pose2D robot_observed_pose
+
+# The robot's own front camera, when it runs. front_stamp is the time of its latest frame. front_ball_seen says whether its latest
+# frames show the ball, and front_ball is then the ball's center relative to the robot: x forward and y left of the axle middle, in meters.
+bool front_camera
+builtin_interfaces/Time front_stamp
+bool front_ball_seen
+geometry_msgs/Point front_ball

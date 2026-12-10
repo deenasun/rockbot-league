@@ -17,8 +17,9 @@ def state_from_dict(data):
     d["robot"] = Pose2D(**d["robot"])
     if d.get("robot_observed_pose") is not None:
         d["robot_observed_pose"] = Pose2D(**d["robot_observed_pose"])
-    if d.get("defender") is not None:
-        d["defender"] = tuple(d["defender"])
+    for key in ("defender", "front_ball"):
+        if d.get(key) is not None:
+            d[key] = tuple(d[key])
     if "robot_velocity" in d:
         d["robot_velocity"] = tuple(d["robot_velocity"])
     for key in ("ball", "ball_velocity"):

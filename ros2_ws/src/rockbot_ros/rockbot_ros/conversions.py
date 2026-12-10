@@ -41,6 +41,12 @@ def state_to_msg(s):
     m.robot_observed_stamp = stamp(s.robot_observed_stamp)
     m.ball_observed_stamp = stamp(s.ball_observed_stamp)
     m.robot_observed_pose = pose_to_msg(s.robot_observed_pose)
+    m.front_camera = s.front_stamp is not None
+    if s.front_stamp is not None:
+        m.front_stamp = stamp(s.front_stamp)
+    m.front_ball_seen = s.front_ball is not None
+    if s.front_ball is not None:
+        m.front_ball = Point(x=float(s.front_ball[0]), y=float(s.front_ball[1]))
     m.valid, m.reason = s.valid, s.reason
     return m
 
@@ -60,6 +66,8 @@ def state_from_msg(m):
         robot_observed_stamp=seconds(m.robot_observed_stamp),
         ball_observed_stamp=seconds(m.ball_observed_stamp),
         robot_observed_pose=pose_from_msg(m.robot_observed_pose),
+        front_stamp=seconds(m.front_stamp) if m.front_camera else None,
+        front_ball=(m.front_ball.x, m.front_ball.y) if m.front_camera and m.front_ball_seen else None,
     )
 
 

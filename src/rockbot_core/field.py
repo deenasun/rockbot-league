@@ -61,6 +61,8 @@ class FieldState:
     valid: bool = True
     reason: str = ""
     frame: str = "field"
+    front_stamp: float | None = None  # the front camera's latest frame and the ball it saw, as in `State`
+    front_ball: tuple | None = None
 
     def copy(self):
         return replace(
@@ -90,6 +92,8 @@ def to_field_state(state):
         valid=state.valid,
         reason=state.reason,
         frame=state.frame,
+        front_stamp=state.front_stamp,
+        front_ball=state.front_ball,
     )
 
 
@@ -112,6 +116,8 @@ def from_field_state(state):
         defender=None if state.defender is None else tuple(state.defender[:2]),
         robot_observed_stamp=state.robot_observed_stamp,
         ball_observed_stamp=state.ball_observed_stamp,
+        front_stamp=state.front_stamp,
+        front_ball=state.front_ball,
     )
 
 

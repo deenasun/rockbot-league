@@ -27,6 +27,12 @@ s = State(
     robot_observed_pose=Pose2D(-0.42, 0, 0),
 )
 assert state_from_msg(state_to_msg(s)) == s
+from dataclasses import replace
+
+for front in [(10.15, (0.2, 0.05)), (10.15, None)]:  # the front camera running, with and without the ball in view
+    seen = replace(s, front_stamp=front[0], front_ball=front[1])
+    assert state_from_msg(state_to_msg(seen)) == seen
+assert state_from_msg(state_to_msg(s)).front_stamp is None
 
 from rockbot_interfaces.msg import TimedTrajectory
 from rockbot_ros.planner import PlannerNode
@@ -66,6 +72,25 @@ assert node.tracker.predict(0.1).valid
 graph.time_ns = 1_000_000_000
 node.tick()
 assert not node.tracker.predict(1).valid
+assert not graph.subscriptions.get("/front_image")  # off unless front_camera:=true
+node.destroy_node()
+graph.parameter_overrides["state_tracker"] = {"config_path": "config/field.yaml", "front_camera": True}
+node = StateTrackerNode()
+assert graph.subscriptions.get("/front_image")
+import cv2
+import numpy as np
+from cv_bridge import CvBridge
+from rockbot_ros.conversions import stamp
+
+node.tracker.estimator.observe(2.0, robot=Pose2D(-0.5, 0, 0), ball=(0, 0), goal=((1, -0.2), (1, 0.2)))
+frame = np.full((180, 320, 3), (90, 110, 90), np.uint8)
+cv2.circle(frame, (160, 89), 40, (0, 110, 255), -1)  # the orange sim ball about 36 cm ahead, dead center
+message = CvBridge().cv2_to_imgmsg(frame, "bgr8")
+message.header.stamp = stamp(2.05)
+graph.time_ns = 2_100_000_000
+node.on_front_image(message)
+assert node.tracker.estimator.front_stamp == 2.05
+assert abs(node.tracker.estimator.front_ball[1]) < 0.01 and 0.3 < node.tracker.estimator.front_ball[0] < 0.42
 from rockbot_ros.navigator import NavigatorNode
 
 nav = NavigatorNode()

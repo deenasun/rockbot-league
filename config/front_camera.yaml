@@ -1,0 +1,16 @@
+# Settings for the robot's own front camera, the C922 low on its front inside the V guide.
+# lab_session.sh --front-camera starts it under /front, on the robot (this file is copied there) or, given a device, on the workstation.
+# 320x180 is a 16:9 mode, so it keeps the C922's full width (front_camera.horizontal_fov in the field config); its 4:3 modes crop the sides.
+/**:
+  ros__parameters:
+    video_device: /dev/video0  # the only camera on the robot; on the workstation lab_session.sh passes the device you give it
+    framerate: 15.0
+    io_method: mmap
+    frame_id: front_camera
+    pixel_format: mjpeg2rgb
+    image_width: 320
+    image_height: 180
+    camera_name: front
+    autofocus: true  # the ball is anywhere from 5 cm to a meter away
+    autoexposure: true  # the robot turns between bright and dim parts of the room
+    auto_white_balance: true

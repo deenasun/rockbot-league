@@ -5,6 +5,8 @@ on Lemon (Dec 9) the robot tag's pose wobbled by a centimeter or two and a few d
 unless several in a row agree, which means the robot really is somewhere else (picked up and moved, say). Predictions are only allowed for a limited time after the last observation.
 
 Publishing a prediction does not count as a new observation: the age of each source still tells you how long ago the camera, odometry or IMU last reported.
+
+The robot's own front camera, when it runs, measures the ball relative to the nose directly (see front_camera and observe_front). Without it nothing here changes.
 """
 
 import itertools
@@ -33,6 +35,21 @@ TRACK_TURN = 0.25  # rad/s turning at most, count as driving straight for the he
 TRACK_SECONDS = 1.0
 TRACK_DISTANCE = 0.06  # meters the tag must move before its direction of travel counts
 ROBOT_SHADOW_RADIUS = 0.12  # the robot as a cylinder this wide, for working out what it hides from the camera
+# Within FRONT_TRUST of the axle a front-camera sighting sets the ball's position. A half-pixel error in the ball's apparent radius is 0.5 d^2 / (f R) of distance:
+# 1.5 cm at 0.5 m for a 3.7 cm pickleball at 320x180 and 70 degrees (f = 228 px), 6 cm at 1 m and 13 cm at 1.5 m, while the overhead camera's error relative to the robot
+# is the tag's few centimeters of offset plus its heading error times the distance. So close in the front camera is better, and close in is where the robot hides the ball.
+FRONT_TRUST = 0.5
+FRONT_HOLD = 0.3  # seconds a close front sighting keeps the overhead camera's ball estimate out
+FRONT_MISSES = 2  # front frames in a row without the ball before it counts as out of view (15 fps: 0.13 s, under CARRY_AFTER); one blurred frame is not a slip
+FRONT_JUMP = 0.15  # meters between consecutive sightings that is a glitch until a second sighting agrees
+FRONT_RUNNING = 0.5  # seconds after its last frame that the front camera counts as running
+V_MOUTH = math.radians(30)  # a ball farther than this off the nose is outside the V's mouth (the wings splay 35 degrees)
+
+
+def in_mouth(relative):
+    """Return True if a ball at `relative`, (forward, left) from the axle, sits in the V: against the front and within V_MOUTH of the nose."""
+    forward, left = relative
+    return math.hypot(forward, left) <= ROBOT_RADIUS + BALL_RADIUS + 0.05 and abs(math.atan2(left, forward)) <= V_MOUTH
 
 
 def hidden_by_robot(camera, robot, ball, robot_height, ball_radius=BALL_RADIUS):
@@ -68,6 +85,11 @@ class Estimator:
         self.misses = 0
         self.motion = {"odom": [], "imu": []}
         self.bad = set()
+        self.ball_source = "overhead"  # the camera behind the last ball observation; velocity is only differenced within one camera
+        self.front_stamp = None  # time of the latest front-camera frame; None while there is no front camera
+        self.front_ball = self.front_ball_stamp = None  # the latest front sighting, (forward, left) from the axle, and its time; None once FRONT_MISSES frames lack the ball
+        self.front_misses = 0
+        self.front_pending = None  # a sighting that jumped from the last one, held until a second agrees
 
     def _support(self, name, stamp, values):
         history = self.motion[name]
@@ -98,24 +120,91 @@ class Estimator:
             point = np.asarray(ball, float)
             if point.shape != (2,) or not np.isfinite(point).all():
                 raise ValueError("invalid ball observation")
-            dt = stamp - self.ball_stamp
-            if self.ball is not None and dt <= self.limits.ball_prediction_timeout:
-                self.ball_velocity = 0.5 * self.ball_velocity + 0.5 * (point - self.ball) / dt
-            else:
-                self.ball_velocity = np.zeros(2)
-            self.ball, self.ball_stamp = point, stamp
-            self.guide_offset = None
-            self.misses = 0
-            if self.robot is not None:
-                r = robot if robot is not None else self.robot
-                dx, dy = point[0] - r.x, point[1] - r.y
-                c, s = math.cos(r.theta), math.sin(r.theta)
-                forward, sideways = c * dx + s * dy, -s * dx + c * dy
-                if math.hypot(forward, sideways) <= GUIDE_REACH and forward >= -GUIDE_BEHIND:
-                    self.guide_offset = (ROBOT_RADIUS + BALL_RADIUS, 0.0)
+            if not self._front_holds(stamp):
+                self._observe_ball(stamp, point, robot, "overhead")
         if goal is not None:
             self.goal = tuple(map(tuple, goal))
         self.defender = None if defender is None else tuple(defender)
+
+    def _observe_ball(self, stamp, point, robot, source):
+        """Take a ball observation in the field frame from one camera. `robot` is the pose the ball was seen relative to, if there is one."""
+        dt = stamp - self.ball_stamp
+        if self.ball is not None and dt <= self.limits.ball_prediction_timeout:
+            if source == self.ball_source:
+                self.ball_velocity = 0.5 * self.ball_velocity + 0.5 * (point - self.ball) / dt
+            # a switch between cameras keeps the velocity: the two cameras' offset from each other is not the ball moving
+        else:
+            self.ball_velocity = np.zeros(2)
+        self.ball, self.ball_stamp, self.ball_source = point, stamp, source
+        self.guide_offset = None
+        self.misses = 0
+        if self.robot is not None:
+            r = robot if robot is not None else self.robot
+            dx, dy = point[0] - r.x, point[1] - r.y
+            c, s = math.cos(r.theta), math.sin(r.theta)
+            forward, sideways = c * dx + s * dy, -s * dx + c * dy
+            if math.hypot(forward, sideways) <= GUIDE_REACH and forward >= -GUIDE_BEHIND:
+                if not self._front_running(stamp) or (self.front_ball is not None and in_mouth(self.front_ball)):
+                    # the front camera always sees a ball in the V, so while it runs a ball is only carried if it last saw it there
+                    self.guide_offset = (ROBOT_RADIUS + BALL_RADIUS, 0.0)
+
+    def _front_running(self, stamp):
+        return self.front_stamp is not None and abs(stamp - self.front_stamp) <= FRONT_RUNNING
+
+    def _front_holds(self, stamp):
+        """Return True while a close front sighting is recent enough to keep the overhead camera's ball estimate out."""
+        return (self.front_ball is not None and math.hypot(*self.front_ball) <= FRONT_TRUST
+                and stamp - self.front_ball_stamp <= FRONT_HOLD)
+
+    def observe_front(self, stamp, ball=None):
+        """Take one front-camera frame. `ball` is the ball's center relative to the robot, (forward, left) in meters from the middle of the axle, or None if the frame did not show it.
+
+        Within FRONT_TRUST the sighting is the ball's position: it goes through the robot's estimated pose into the field frame and counts as a fresh ball observation, so a
+        ball the robot hides from the overhead camera is still seen. For FRONT_HOLD after it, the overhead camera's ball estimate is left out, since its error relative to the
+        robot is the tag's error, which is what put the ball in the middle of the V while it rode a corner (Lemon, Dec 9). Farther out the overhead camera keeps the ball.
+
+        The front camera always sees a ball in the V. So after FRONT_MISSES frames without the ball, a ball carried in the guide has slipped out: the carry stops and the
+        ball stays where it was last seen. A sighting more than FRONT_JUMP from the last one waits for a second that agrees, so one stray blob does not move the ball.
+        """
+        if not math.isfinite(stamp):
+            raise ValueError("nonfinite front camera time")
+        if self.front_stamp is not None and stamp <= self.front_stamp:
+            return
+        self.front_stamp = stamp
+        if ball is None:
+            self.front_misses += 1
+            if self.front_misses >= FRONT_MISSES:
+                self.front_ball = None
+                self.guide_offset = None
+            return
+        point = np.asarray(ball, float)
+        if point.shape != (2,) or not np.isfinite(point).all():
+            raise ValueError("invalid front camera ball")
+        self.front_misses = 0
+        if (self.front_ball is not None and stamp - self.front_ball_stamp <= FRONT_HOLD
+                and np.linalg.norm(point - self.front_ball) > FRONT_JUMP):
+            pending, self.front_pending = self.front_pending, point
+            if pending is None or np.linalg.norm(point - pending) > FRONT_JUMP / 2:
+                return
+        self.front_pending = None
+        self.front_ball, self.front_ball_stamp = (float(point[0]), float(point[1])), stamp
+        robot = self._robot_at(stamp)
+        if math.hypot(*point) > FRONT_TRUST or robot is None or stamp <= self.ball_stamp:
+            return
+        c, s = math.cos(robot.theta), math.sin(robot.theta)
+        field = np.array([robot.x + c * point[0] - s * point[1], robot.y + s * point[0] + c * point[1]])
+        self._observe_ball(stamp, field, robot, "front")
+
+    def _robot_at(self, stamp):
+        """The robot's estimated pose at `stamp`, moved on by odometry from the last fix, or None without a recent fix.
+
+        A frame taken a little before the last fix uses the fix: the two cameras' frames interleave, and the robot moves a centimeter or so between them.
+        """
+        if self.robot is None or not -FRONT_HOLD <= stamp - self.robot_stamp <= self.limits.robot_prediction_timeout:
+            return None
+        if stamp <= self.robot_stamp + 1e-6:
+            return self.robot
+        return self._dead_reckon(stamp) or self.robot
 
     def _check_heading(self, stamp, robot):
         """While the robot drives straight forward, compare the tag's heading with the direction the tag moves, and keep a running estimate of the difference.
@@ -248,4 +337,6 @@ class Estimator:
             defender=self.defender,
             robot_observed_stamp=self.robot_stamp,
             ball_observed_stamp=self.ball_stamp,
+            front_stamp=self.front_stamp,
+            front_ball=self.front_ball,
         )

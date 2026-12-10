@@ -21,6 +21,10 @@ class GameState(Message):
         "robot_observed_stamp": Time,
         "ball_observed_stamp": Time,
         "robot_observed_pose": Pose2D,
+        "front_camera": "bool",
+        "front_stamp": Time,
+        "front_ball_seen": "bool",
+        "front_ball": Point,
     }
 
 

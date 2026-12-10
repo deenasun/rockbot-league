@@ -1,4 +1,7 @@
-"""Publish the game state from the overhead camera, filling short gaps with the robot's odometry and IMU."""
+"""Publish the game state from the overhead camera, filling short gaps with the robot's odometry and IMU.
+
+With front_camera:=true it also finds the ball in the robot's own front camera and gives it to the same estimator, which trusts it close in (see rockbot_core.front_camera).
+"""
 
 import math
 import os
@@ -30,6 +33,10 @@ class StateTrackerNode(ConfiguredNode):
         self.create_subscription(Odometry, "odom", self.on_odometry, qos_profile_sensor_data)
         self.create_subscription(Imu, "imu", self.on_imu, qos_profile_sensor_data)
         self.create_service(Trigger, "reset_calibration", self.on_reset)
+        # the robot's own front camera, on whichever machine publishes it; launch remaps front_image to front_image_topic
+        self.front_frames = 0
+        if self.declare_parameter("front_camera", False).value:
+            self.create_subscription(Image, "front_image", self.on_front_image, qos_profile_sensor_data)
         self.create_timer(self.limits.control_dt, self.tick)
         self.last_reason = None
         self.image_error = ""
@@ -46,6 +53,21 @@ class StateTrackerNode(ConfiguredNode):
             self.image_error = state.reason if "timestamp" in state.reason else ""
         except (CvBridgeError, cv2.error, ValueError, TypeError) as exc:
             self.image_error = f"image conversion/detection failed: {exc}"
+
+    def on_front_image(self, msg):
+        timestamp = seconds(msg.header.stamp)
+        if timestamp > self.get_clock().now().nanoseconds * 1e-9:
+            return
+        try:
+            ball = self.tracker.update_front(self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8"), timestamp)
+        except (CvBridgeError, cv2.error, ValueError, TypeError) as exc:
+            self.get_logger().warning(f"front camera frame failed: {exc}", throttle_duration_sec=5.0)
+            return
+        self.front_frames += 1
+        if self.front_frames == 1:
+            self.get_logger().info(f"front camera: first frame, {msg.width}x{msg.height}")
+        if ball is not None:
+            self.get_logger().debug(f"front camera: ball {ball.forward:.2f} m ahead, {ball.left:+.2f} m left")
 
     def on_odometry(self, msg):
         stamp = seconds(msg.header.stamp)

@@ -32,6 +32,8 @@ def generate_launch_description():
         "plain": "false",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
+        "front_camera": "false",
+        "front_image_topic": "/front/image_raw",
     }
     declarations.extend(DeclareLaunchArgument(k, default_value=v) for k, v in defaults.items())
     shared = {"config_path": LaunchConfiguration("config")}
@@ -41,10 +43,15 @@ def generate_launch_description():
         ("imu", LaunchConfiguration("imu_topic")),
         ("scan", LaunchConfiguration("scan_topic")),
         ("cmd_vel", LaunchConfiguration("cmd_vel_topic")),
+        ("front_image", LaunchConfiguration("front_image_topic")),
     ]
     nodes = []
     extras = {
-        "state_tracker": {"plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool)},
+        "state_tracker": {
+            "plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool),
+            # find the ball in the robot's own front camera too, and trust it close in (see rockbot_core.front_camera)
+            "front_camera": ParameterValue(LaunchConfiguration("front_camera"), value_type=bool),
+        },
         "planner": {
             "planner_kind": LaunchConfiguration("planner_kind"),
             "checkpoint": LaunchConfiguration("checkpoint"),

@@ -20,6 +20,9 @@
 #   --no-viewer    don't open rqt_image_view
 #   --skip-build   don't rebuild, even if ros2_ws/ or pyproject.toml changed
 #   --keep-base    leave the robot base running when you quit
+#   --front-camera [DEVICE]
+#                  start the robot's front camera and use it for the ball close in (front_camera:=true):
+#                  on the robot over SSH, or on this workstation if a /dev/video* DEVICE is given
 #
 # Anything after `--` goes to bringup.launch.py, for example:
 #   bash scripts/lab_session.sh burger4 -- planner_kind:=learned checkpoint:="$PWD/checkpoints/best.pt"
@@ -39,6 +42,7 @@ config="$project_root/config/field.local.yaml"
 viewer=true
 build=true
 keep_base=false
+front=""  # "robot", a local /dev/video* device, or empty for no front camera
 launch_extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -48,7 +52,8 @@ while [[ $# -gt 0 ]]; do
     --skip-build) build=false ;;
     --keep-base) keep_base=true ;;
     --) shift; launch_extra=("$@"); break ;;
-    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --front-camera) front=robot; if [[ "${2:-}" == /dev/* ]]; then front="$2"; shift; fi ;;
+    -h|--help) sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option $1 (see --help)" >&2; exit 2 ;;
     *) [[ -z "$robot" ]] || { echo "Only one robot name, please." >&2; exit 2; }; robot="$1" ;;
   esac
@@ -104,6 +109,7 @@ ok "camera device $camera_device"
 
 # ---------- process bookkeeping ----------
 base_pid=""; camera_pid=""; viewer_pid=""; bringup_pid=""; tail_pid=""; base_started=false
+front_pid=""; front_remote=false
 
 cleanup() {
   trap - EXIT INT TERM
@@ -113,6 +119,10 @@ cleanup() {
   stop_group "$bringup_pid" 'bringup'   # first: Ctrl-C makes the navigator send a zero command
   stop_group "$viewer_pid" 'image viewer'
   stop_group "$camera_pid" 'camera'
+  if $front_remote; then
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$ssh_target" "pkill -INT -f 'usb_cam_node_exe.*__ns:=/front'" 2>/dev/null || true
+  fi
+  stop_group "$front_pid" 'front camera'
   if $base_started && ! $keep_base; then
     ssh -o BatchMode=yes -o ConnectTimeout=5 "$ssh_target" "pkill -INT -f 'turtlebot3_bringup robot.launch.py'" 2>/dev/null || true
     stop_group "$base_pid" 'robot base'
@@ -186,6 +196,40 @@ if $viewer; then
   echo '  Check the viewer: all four corner tags, both goal patches, the robot tag and the ball in view.'
 fi
 
+# ---------- 4b. front camera ----------
+# On the robot by default, started over SSH like the base, since the camera rides on the robot; a device path starts it here instead,
+# for a camera cabled to the workstation. Either way it publishes /front/image_raw and the state tracker subscribes to that.
+start_front_camera() {  # start_front_camera LOGFILE
+  if topic_alive /front/image_raw 5; then
+    ok '/front/image_raw is already publishing; using it'; return
+  fi
+  if [[ "$front" == robot ]]; then
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$ssh_target" true 2>/dev/null \
+      || fail "--front-camera needs SSH to $ssh_target without a password (ssh-copy-id $ssh_target), or a device here: --front-camera /dev/video2"
+    ssh -o BatchMode=yes "$ssh_target" 'bash -ic "ros2 pkg executables usb_cam"' 2>/dev/null | grep -q usb_cam_node_exe \
+      || fail "usb_cam is not installed on the robot: ssh $ssh_target, then sudo apt install ros-humble-usb-cam"
+    scp -q -o BatchMode=yes config/front_camera.yaml "$ssh_target:/tmp/rockbot_front_camera.yaml" \
+      || fail "could not copy config/front_camera.yaml to the robot"
+    ssh -o BatchMode=yes "$ssh_target" "pkill -INT -f 'usb_cam_node_exe.*__ns:=/front'" 2>/dev/null || true
+    ssh -o BatchMode=yes "$ssh_target" \
+      'bash -ic "exec ros2 run usb_cam usb_cam_node_exe --ros-args --params-file /tmp/rockbot_front_camera.yaml -r __ns:=/front"' \
+      < /dev/null > "$1" 2>&1 &
+    front_remote=true
+  else
+    [[ -e "$front" ]] || fail "Front camera $front not found (v4l2-ctl --list-devices)."
+    [[ "$front" != "$camera_device" ]] || fail "$front is the overhead camera; give the front camera's device."
+    ros2 run usb_cam usb_cam_node_exe --ros-args --params-file "$project_root/config/front_camera.yaml" \
+      -p video_device:="$front" -r __ns:=/front < /dev/null > "$1" 2>&1 &
+  fi
+  front_pid=$!
+  wait_for_topic /front/image_raw 30 || fail "No images on /front/image_raw. See $1"
+  ok "/front/image_raw is publishing; python3 scripts/front_check.py prints what it sees"
+}
+if [[ -n "$front" ]]; then
+  step "Front camera ($([[ $front == robot ]] && echo "on $ssh_target" || echo "$front on this workstation"))"
+  start_front_camera "$session_dir/front_camera.log"
+fi
+
 # ---------- 5. bringup ----------
 cmd_vel_foreign_publishers() {  # prints node names publishing /cmd_vel other than ours
   ros2 topic info /cmd_vel --verbose 2>/dev/null \
@@ -202,9 +246,10 @@ start_bringup() {  # start_bringup true|false
       enable=false
     fi
   fi
+  local front_arg=(); [[ -n "$front" ]] && front_arg=(front_camera:=true)
   ros2 launch rockbot_ros bringup.launch.py \
     config:="$config" enable_motion:="$enable" \
-    robot_name:="$robot" output_dir:="$project_root/data/episodes" "${launch_extra[@]}" \
+    robot_name:="$robot" output_dir:="$project_root/data/episodes" "${front_arg[@]}" "${launch_extra[@]}" \
     < /dev/null > "$log" 2>&1 &
   bringup_pid=$!
   motion="$enable"
@@ -275,6 +320,9 @@ while true; do
     warn 'bringup exited (see its log above); press m or p to restart, q to quit'; bringup_pid=""
   fi
   kill -0 "$camera_pid" 2>/dev/null || fail "camera node exited; see $session_dir/camera.log"
+  if [[ -n "$front_pid" ]] && ! kill -0 "$front_pid" 2>/dev/null; then
+    warn "front camera exited, so the tracker has the overhead camera alone; see $session_dir/front_camera.log"; front_pid=""
+  fi
   if [[ -n "$base_pid" ]] && ! kill -0 "$base_pid" 2>/dev/null; then
     fail "robot base exited; see $session_dir/robot_base.log"
   fi
