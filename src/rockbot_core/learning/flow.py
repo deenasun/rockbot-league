@@ -20,6 +20,8 @@ from .recovery import BACK_SECONDS, REALIGN_SECONDS, StuckRecovery, back_off_pos
 
 TAKE_OVER = -0.05  # meters: a robot this far behind the ball, or less, measured toward the goal, is on the wrong side and the geometric planner takes over
 HAND_BACK = -0.18  # it hands back to the flow model once the robot is this far behind the ball
+SIDE_STUCK_SECONDS = 8.0  # a ball beside the robot that has not moved for this long gets the realign move too (4 s fired in ordinary play in the sim; the lab standoff lasted 40 s)
+SIDE_STUCK_DISTANCE = 0.04  # the ball moving less than this counts as not moving
 MISS_WINDOW = 1.5  # seconds after the ball was last in the V during which a ball beside the robot counts as just missed
 
 
@@ -66,6 +68,7 @@ class FlowPlanner:
         self.realign = realign
         self.realign_until = -math.inf
         self.last_carry = -math.inf
+        self.beside_since = None
         # Get behind the ball with the geometric planner when the robot is on the goal side of it (see _approach).
         self.approach = approach
         self.approaching = False
@@ -127,7 +130,8 @@ class FlowPlanner:
             self.last_carry = state.stamp
         # a miss is a ball that was in the V a moment ago and is now beside the robot; a ball beside the robot while it curves around to line up is not one
         just_lost = state.stamp - self.last_carry < MISS_WINDOW and missed(state.robot, state.ball)
-        if self.realign and (state.stamp < self.realign_until or just_lost):
+        stuck_beside = self._stuck_beside(state)
+        if self.realign and (state.stamp < self.realign_until or just_lost or stuck_beside):
             poses = realign_poses(state.robot, state.ball)
             plan = None if poses is None else self._fixed_plan(state, poses, "realign")
             if plan is not None:
@@ -170,6 +174,24 @@ class FlowPlanner:
         self.fallbacks += 1
         self.previous_poses = None
         return self.fallback.plan(state)
+
+    def _stuck_beside(self, state):
+        """Return True once the ball has sat beside the robot without moving for SIDE_STUCK_SECONDS.
+
+        On Lemon (Dec 9, IMG_1113) a ball on the side line stayed pressed against the robot's flank for 40 s while the robot fidgeted beside it. A ball that keeps moving
+        while the robot circles it never counts, so this cannot fire in the middle of an ordinary approach.
+        """
+        ball = np.asarray(state.ball, float)
+        if not missed(state.robot, ball):
+            self.beside_since = None
+            return False
+        if self.beside_since is None or np.linalg.norm(ball - self.beside_since[1]) > SIDE_STUCK_DISTANCE:
+            self.beside_since = (state.stamp, ball)
+            return False
+        if state.stamp - self.beside_since[0] < SIDE_STUCK_SECONDS:
+            return False
+        self.beside_since = None
+        return True
 
     def _corner(self, state):
         """Use the geometric planner's angled push when the ball is too close to a line for the robot to get behind it toward the goal; return None otherwise.

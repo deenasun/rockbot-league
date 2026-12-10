@@ -113,7 +113,7 @@ The planner status starts with what is driving:
 | Planner | Means |
 | --- | --- |
 | `flow` | The flow model's best of 16 sampled plans, ranked by where a simple push model says each sends the ball, favoring plans close to the previous one. A plan that would push the ball out of bounds is never used: the field is tape, so an out-of-bounds ball is lost, and the geometric planner takes over instead. Plans that bring the ball within 8 cm of the line rank lower. The robot walks the chosen path at a steady speed, at most 22 cm/s, and 15 cm/s with the ball in the V. |
-| `realign` | The ball was in the V a moment ago and slipped out to the side. The robot reverses along an arc that swings its nose back to the ball, instead of circling it, then pushes again. |
+| `realign` | The ball slipped out of the V to the side, or has sat against the robot's side without moving for 8 s. The robot reverses along an arc that swings its nose back to the ball, instead of circling it, then pushes again. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
 | `leave` | The robot is parked at the goal and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. |
