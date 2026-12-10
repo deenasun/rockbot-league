@@ -25,6 +25,7 @@ from rockbot_interfaces.msg import GameState
 
 SPIN_RATE = 0.7  # rad/s
 SPIN_TURNS = 2.0
+SPIN_LIMIT = 45.0  # seconds: stop spinning even if the tag has not turned two full turns
 DRIVE_SPEED = 0.08  # m/s
 DRIVE_SECONDS = 3.0
 
@@ -63,10 +64,16 @@ def main():
 
     node.create_subscription(GameState, "/rockbot/state", on_state, 10)
 
-    def drive(linear, angular, seconds):
+    def turned(rows):
+        """How far the tag has turned since sample `rows`, in radians, from the camera fixes themselves."""
+        headings = [row[3] for row in samples[rows:]]
+        return sum(abs(math.remainder(b - a, math.tau)) for a, b in zip(headings, headings[1:]))
+
+    def drive(linear, angular, seconds, until_turned=None):
+        """Drive for `seconds`, or with `until_turned`, until the tag has turned that far (the wheels slip on carpet, so a timed spin falls short), at most SPIN_LIMIT seconds."""
         start = time.monotonic()
         rows = len(samples)
-        while time.monotonic() - start < seconds:
+        while (time.monotonic() - start < seconds) if until_turned is None else (turned(rows) < until_turned and time.monotonic() - start < SPIN_LIMIT):
             twist = Twist()
             twist.linear.x, twist.angular.z = linear, angular
             cmd.publish(twist)
@@ -78,7 +85,7 @@ def main():
 
     try:
         print("Spinning in place for two turns...")
-        spin = drive(0.0, SPIN_RATE, SPIN_TURNS * math.tau / SPIN_RATE)
+        spin = drive(0.0, SPIN_RATE, 0.0, until_turned=SPIN_TURNS * math.tau)
         print("Driving 25 cm forward...")
         straight = drive(DRIVE_SPEED, 0.0, DRIVE_SECONDS)
     finally:
@@ -99,7 +106,8 @@ def main():
     c, s = math.cos(-yaw_error), math.sin(-yaw_error)
     new_offset = np.array([[c, -s], [s, c]]) @ (offset + error)
 
-    print(f"\nWhile spinning, the tracked axle traced a circle {radius * 100:.1f} cm across its radius (0 to 1 cm means the offset is right).")
+    spun = sum(abs(math.remainder(b - a, math.tau)) for a, b in zip(spin[:, 2], spin[1:, 2])) / math.tau
+    print(f"\nSpun {spun:.1f} turns. While spinning, the tracked axle traced a circle {radius * 100:.1f} cm across its radius (0 to 1 cm means the offset is right).")
     print(f"Driving straight, the tracked heading was {math.degrees(yaw_error):+.1f} degrees off the direction of travel (within 3 degrees is fine).")
     print("\nSet these under tags: in", args.config)
     print(f"  offset_xy: [{new_offset[0]:.3f}, {new_offset[1]:.3f}]   (was [{offset[0]:.3f}, {offset[1]:.3f}])")
