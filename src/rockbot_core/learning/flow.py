@@ -13,6 +13,7 @@ from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
 from .push_model import boundary_margin, rank
+from .dribble import dribble_poses
 from .finish import at_line, finish_poses, finished, goal_side, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
 from .recovery import BACK_SECONDS, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, realign_poses
@@ -42,6 +43,7 @@ class FlowPlanner:
         realign=False,
         approach=False,
         corner=False,
+        dribble=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -74,6 +76,8 @@ class FlowPlanner:
         self.approaching = False
         # Push a ball that sits too close to a line for a straight push at an angle first (see _corner).
         self.corner = corner
+        # Carry a ball held in the V toward the goal along gentle arcs (see dribble).
+        self.dribble = dribble
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -118,6 +122,11 @@ class FlowPlanner:
                     self.last_rejection = ""
                     self.previous_poses = None
                     return plan
+        if self.dribble:
+            poses = dribble_poses(state.robot, state.ball, state.goal)
+            plan = None if poses is None else self._fixed_plan(state, poses, "dribble")
+            if plan is not None:
+                return plan
         if self.approach:
             plan = self._approach(state)
             if plan is not None:

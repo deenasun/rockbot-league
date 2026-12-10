@@ -62,6 +62,7 @@ On the robot, the flow planner gets three additions the sim did not need:
 
 - **Best of 16.** Each replan samples 16 plans and tries them in the order a simple push model ranks them, by how close each would leave the ball to the goal. Plans close to the previous one are favored.
 - **Steady speed.** The chosen plan's path is walked at a speed that changes smoothly and is capped, lower with the ball in the V, so the robot neither crawls then races nor throws the ball out of the guide.
+- **Dribble.** Once the ball sits in the V, the robot carries it toward the goal along gentle arcs that keep it in the V and inside the lines, instead of leaving a held ball to the flow model.
 - **Realign.** When the ball slips out of the V to the side, the robot reverses along an arc that swings its nose back to the ball instead of circling it.
 - **Pose filtering.** Each camera fix of the robot is blended with odometry, and a fix far from the prediction is dropped as a tag glitch. The field is measured from the median of ten sightings of each corner tag, and a tag that stays hidden falls back to the last saved measurement.
 - **Back-off.** A ball pinned against a goal post for 3 s makes the robot back up 20 cm and try again.

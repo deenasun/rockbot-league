@@ -28,6 +28,7 @@ def generate_launch_description():
         "realign": "true",
         "geometric_approach": "false",
         "corner_push": "false",
+        "dribble": "true",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
     }
@@ -55,6 +56,7 @@ def generate_launch_description():
             "realign": ParameterValue(LaunchConfiguration("realign"), value_type=bool),
             "geometric_approach": ParameterValue(LaunchConfiguration("geometric_approach"), value_type=bool),
             "corner_push": ParameterValue(LaunchConfiguration("corner_push"), value_type=bool),
+            "dribble": ParameterValue(LaunchConfiguration("dribble"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),
