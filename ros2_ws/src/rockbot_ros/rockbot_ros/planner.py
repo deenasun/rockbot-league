@@ -29,8 +29,9 @@ class PlannerNode(ConfiguredNode):
         plain = self.declare_parameter("plain", False).value
         no_away = self.declare_parameter("no_push_away", True).value  # kept in plain mode too: it is the one rule Jai asked for by name
         if plain:
-            # the flow model as it scored on Dec 6: best of N with the post back-off, nothing added since
-            finish = governor = clearing = realign = approach = corner = dribble = False
+            # the flow model as it scored on Dec 6: best of N with the post back-off, plus the finish push at the mouth
+            # the finish push stays: without it the flow model brakes with the ball at the goal's edge, its expert's habit (Dec 9, IMG_1127)
+            governor = clearing = realign = approach = corner = dribble = False
         if kind == "flow":
             import torch
 
