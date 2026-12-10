@@ -21,7 +21,8 @@ class PlannerNode(ConfiguredNode):
         recover = self.declare_parameter("stuck_recovery", True).value
         finish = self.declare_parameter("finish_push", True).value
         governor = self.declare_parameter("steady_speed", True).value
-        clearing = self.declare_parameter("side_clearing", True).value
+        clearing = self.declare_parameter("side_margin", False).value
+        realign = self.declare_parameter("realign", True).value
         if kind == "flow":
             import torch
 
@@ -39,6 +40,7 @@ class PlannerNode(ConfiguredNode):
                 finish=finish,
                 governor=governor,
                 clearing=clearing,
+                realign=realign,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

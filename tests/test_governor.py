@@ -4,7 +4,6 @@ import numpy as np
 
 from rockbot_core.learning.governor import ACCEL, CARRY_SPEED, carrying, retime
 from rockbot_core.learning.push_model import CONTACT
-from rockbot_core.learning.recovery import clear_poses
 from rockbot_core.types import Pose2D
 
 
@@ -37,12 +36,3 @@ def test_the_v_counts_as_carrying_only_with_the_ball_at_its_mouth():
     assert carrying(robot, (CONTACT, 0.0))
     assert not carrying(robot, (0.0, CONTACT))  # beside the robot
     assert not carrying(robot, (0.5, 0.0))  # far ahead
-
-
-def test_clearing_moves_straight_away_from_a_ball_beside_the_robot():
-    robot = Pose2D(0.0, 0.0, 0.0)
-    for ball in ((0.05, 0.17), (-0.08, 0.16)):  # ahead of the axle, then behind it
-        poses = clear_poses(robot, ball)
-        gaps = [math.hypot(ball[0] - x, ball[1] - y) for x, y, _ in poses]
-        assert gaps[-1] > math.hypot(*ball) + 0.05
-        assert all(abs(t) < 1e-9 for _, _, t in poses)

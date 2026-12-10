@@ -59,3 +59,20 @@ def test_turning_in_place_beside_a_ball_at_the_post_does_not_trigger_it():
     for k in range(40):
         robot = Pose2D(0.79 - 0.002 * k, -0.32, 0.3)  # creeping back while it lines up
         assert not recovery.update(state(0.2 * k, robot, (0.79 + CONTACT * math.cos(0.3), -0.32 + CONTACT * math.sin(0.3))))
+
+
+def test_a_missed_ball_beside_the_robot_gets_a_reverse_that_swings_the_nose_back_to_it():
+    import math as m
+
+    from rockbot_core.learning.recovery import missed, realign_poses
+
+    robot = Pose2D(0.0, 0.0, 0.0)
+    beside = (0.08, 0.2)  # just missed: off the left front, outside the V
+    assert missed(robot, beside)
+    poses = realign_poses(robot, beside)
+    end = Pose2D(*poses[-1])
+    assert end.x < robot.x  # it reversed
+    bearing = abs(m.remainder(m.atan2(beside[1] - end.y, beside[0] - end.x) - end.theta, m.tau))
+    assert bearing < m.radians(20)  # and now faces the ball
+    assert not missed(robot, (0.3, 0.0))  # ball ahead in the V's path
+    assert not missed(robot, (-0.2, 0.05))  # ball behind: reversing would hit it

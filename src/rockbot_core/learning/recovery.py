@@ -10,7 +10,7 @@ import math
 import numpy as np
 
 from ..field import BALL_RADIUS, ROBOT_RADIUS, WAYPOINT_DT
-from ..geometry import wrap
+from ..geometry import integrate, wrap
 from ..types import Pose2D
 
 CONTACT = ROBOT_RADIUS + BALL_RADIUS
@@ -55,16 +55,42 @@ def back_off_poses(robot, dt=WAYPOINT_DT):
     )
 
 
-def clear_poses(robot, ball, dt=WAYPOINT_DT):
-    """Eight poses that take the robot straight away from a ball beside it, keeping its heading: back up if the ball is ahead of the axle, drive forward if it is behind.
+MISS_REACH = 0.35  # a ball this close beside the robot was just missed
+MISS_BEARING = (math.radians(35), math.radians(110))  # beside the robot: past the V's mouth, not behind it
+REALIGN_SPEED = 0.1  # m/s backwards while realigning
+REALIGN_SECONDS = 2.0
 
-    Used when every sampled plan would slap the ball with the side of the guide (Dec 9): chasing a ball beside the robot knocked it further away each time.
+
+def missed(robot, ball):
+    """Return True if the ball sits close beside the robot, where the flow model would circle it (it learned from an expert that never reverses)."""
+    dx, dy = ball[0] - robot.x, ball[1] - robot.y
+    bearing = abs(wrap(math.atan2(dy, dx) - robot.theta))
+    return math.hypot(dx, dy) < MISS_REACH and MISS_BEARING[0] < bearing < MISS_BEARING[1]
+
+
+def realign_poses(robot, ball, dt=WAYPOINT_DT):
+    """Eight poses that reverse along an arc, swinging the nose toward the ball, then stop once the ball is dead ahead: a three-point turn instead of a circle.
+
+    Of a few turn rates, the one leaving the ball closest to straight ahead wins, provided the robot never comes within reach of the ball while reversing.
     """
-    bearing = wrap(math.atan2(ball[1] - robot.y, ball[0] - robot.x) - robot.theta)
-    direction = -1.0 if abs(bearing) <= math.pi / 2 else 1.0
-    c, s = math.cos(robot.theta), math.sin(robot.theta)
-    step = direction * BACK_SPEED * dt
-    return np.array([[robot.x + c * step * k, robot.y + s * step * k, robot.theta] for k in range(1, 9)])
+    best, best_bearing = None, math.inf
+    for w in np.linspace(-1.2, 1.2, 13):
+        pose, poses, ok, stopped = robot, [], True, False
+        for _ in range(8):
+            if not stopped:
+                pose = integrate(pose, -REALIGN_SPEED, float(w), dt)
+                dx, dy = ball[0] - pose.x, ball[1] - pose.y
+                if math.hypot(dx, dy) < CONTACT + 0.02:
+                    ok = False
+                    break
+                stopped = abs(wrap(math.atan2(dy, dx) - pose.theta)) < math.radians(10)
+            poses.append((pose.x, pose.y, pose.theta))
+        if not ok:
+            continue
+        bearing = abs(wrap(math.atan2(ball[1] - pose.y, ball[0] - pose.x) - pose.theta))
+        if bearing < best_bearing:
+            best, best_bearing = np.array(poses), bearing
+    return best
 
 
 class StuckRecovery:

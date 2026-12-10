@@ -24,7 +24,8 @@ def generate_launch_description():
         "stuck_recovery": "true",
         "finish_push": "true",
         "steady_speed": "true",
-        "side_clearing": "true",
+        "side_margin": "false",
+        "realign": "true",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
     }
@@ -48,7 +49,8 @@ def generate_launch_description():
             "stuck_recovery": ParameterValue(LaunchConfiguration("stuck_recovery"), value_type=bool),
             "finish_push": ParameterValue(LaunchConfiguration("finish_push"), value_type=bool),
             "steady_speed": ParameterValue(LaunchConfiguration("steady_speed"), value_type=bool),
-            "side_clearing": ParameterValue(LaunchConfiguration("side_clearing"), value_type=bool),
+            "side_margin": ParameterValue(LaunchConfiguration("side_margin"), value_type=bool),
+            "realign": ParameterValue(LaunchConfiguration("realign"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),

@@ -25,7 +25,7 @@ The script asks before each step and shows the current value in brackets; press 
 **Field and markers.** The field is 2.0 m by 1.5 m between the inside faces of the walls, with (0, 0) at the center, +x toward the goal and +y to the left. The goal opening is at x = 1.0. Put four corner tags flat on the floor, one near each corner, and a matte goal patch under each goal post, in a color nothing else in view has (not red).
 
 - **Corner tags:** ArUco **5x5** (`DICT_5X5_50`), the same set as the robots' "AR #N" plates, IDs 0 to 3, printed at 100 mm with the white border and "fit to page" off. Print-ready PDFs of corner tags 0 to 3 and robot tags 4 to 6 are in `aruco_tags/`; check the 100 mm line on each page with a ruler, and run `python scripts/make_tags.py --help` for other IDs or sizes. Measure from the center of the black square (where its diagonals cross) straight to each of the two nearest walls. The script prints what the diagonals between tags should be; check them with a tape measure to within 1 cm.
-- **Robot tag:** the robot's position is the middle of its wheel axle. Its **height** is floor to top of the plate. Its **offset** is `[forward, left]` from the axle to the plate's center. Its **rotation** (`mounting_yaw`) is the angle from the top edge of the tag's pattern to the robot's front, counterclockwise positive; on Lemon it is 0.
+- **Robot tag:** the robot's position is the middle of its wheel axle. After measuring, check the offset and rotation by driving: with a session running in preview and the robot mid-field, `python3 scripts/tag_offset_check.py` spins the robot twice and drives it 25 cm, then prints corrected `offset_xy` and `mounting_yaw`. A tag offset a few centimeters off makes the robot line the V up beside the ball and circle it. Its **height** is floor to top of the plate. Its **offset** is `[forward, left]` from the axle to the plate's center. Its **rotation** (`mounting_yaw`) is the angle from the top edge of the tag's pattern to the robot's front, counterclockwise positive; on Lemon it is 0.
 
 ![Top view of the field with the four corner tags, and an enlarged corner showing the distances a and b from the tag's center to the two nearest walls](images/corner-tags.svg)
 
@@ -111,8 +111,8 @@ The planner status starts with what is driving:
 
 | Planner | Means |
 | --- | --- |
-| `flow` | The flow model's best of 16 sampled plans. Plans that would hit the ball with the side of the guide rank last; the rest rank by where a simple push model says each sends the ball, favoring plans close to the previous one. The robot walks the chosen path at a steady speed, at most 22 cm/s, and 15 cm/s with the ball in the V. |
-| `clear` | The ball is beside the robot, and every sampled plan would slap it with the side of the guide. The robot steps about 15 cm straight away from it, then lines up again. |
+| `flow` | The flow model's best of 16 sampled plans, ranked by where a simple push model says each sends the ball, favoring plans close to the previous one. The robot walks the chosen path at a steady speed, at most 22 cm/s, and 15 cm/s with the ball in the V. |
+| `realign` | The ball was in the V a moment ago and slipped out to the side. The robot reverses along an arc that swings its nose back to the ball, instead of circling it, then pushes again. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
 | `leave` | The robot is parked at the goal and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. |
@@ -120,7 +120,7 @@ The planner status starts with what is driving:
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 
-To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored`, `guard` and `leave`), `stuck_recovery:=false`, `side_clearing:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`.
+To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored`, `guard` and `leave`), `stuck_recovery:=false`, `realign:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`. `side_margin:=true` turns on a small penalty for plans that would hit the ball with the side of the guide; it cost goals in the sim (15 of 25 against 19) and on Lemon, so it is off.
 
 ## When something goes wrong
 
@@ -135,6 +135,7 @@ To turn one of these off, add it after the `--`: `finish_push:=false` (turns off
 | "obstacle on planned path" | `python3 scripts/scan_check.py` prints every LiDAR check for one scan. LiDAR points on the goal frame and the field walls are ignored. |
 | The robot won't move although tracking is valid | Press `s` and read the navigator status: it names what stops the robot. `python3 scripts/drive_report.py` tallies it over a whole drive. |
 | The robot goes, stops and goes, or changes speed | `python3 scripts/drive_report.py` while it drives: it tallies the navigator's stop reasons and the planner that drove, and measures how old the camera state and LiDAR scans are. Ages near `state_timeout` or `scan_timeout` mean those limits are too tight (one-time setup, step 2). |
+| The robot keeps meeting the ball with the side of the V and circling it | The tracker probably puts the robot a few centimeters off. Run `python3 scripts/tag_offset_check.py` in preview and set the values it prints. Re-measure the tag's height too, if the tag has moved. |
 | Plans keep falling back to `geometric` | `python3 scripts/plan_check.py` samples flow plans for the live state and prints the check each one fails. |
 | A warning that the robot clock is ahead or behind | Sync the robot's and the workstation's clocks; the navigator rejects stale and future timestamps. |
 
