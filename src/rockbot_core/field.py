@@ -179,14 +179,17 @@ def goal_scored(ball, goal=None, ball_radius=BALL_RADIUS):
 
 
 def inside_field(
-    point, margin=0.0, goal=None, *, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH
+    point, margin=0.0, goal=None, *, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH, overhang=0.0
 ):
-    """Check that a circle with the given radius stays clear of the walls and the goal posts."""
+    """Check that a circle with the given radius stays clear of the walls and the goal posts.
+
+    `overhang` lets the circle reach that far past the side lines and the far end line (a tape field has no walls there); the goal end stays strict.
+    """
     x, y = point[:2]
     if (
         not math.isfinite(x)
         or not math.isfinite(y)
-        or min(x + length / 2, width / 2 - abs(y)) < margin
+        or min(x + length / 2 + overhang, width / 2 + overhang - abs(y)) < margin
     ):
         return False
     try:

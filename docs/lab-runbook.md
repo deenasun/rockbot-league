@@ -42,6 +42,7 @@ limits:
   ball_prediction_timeout: 8.0   # seconds the ball may go unseen, such as behind the robot while it pushes
   scan_timeout: 0.5              # the LiDAR spins at about 5 Hz, and a 0.3 s limit stops the robot between scans; the obstacle check already grows with scan age
   state_timeout: 0.5             # a 1080p frame takes a while to process, and a 0.4 s limit stops the robot when one runs long
+  overhang: 0.10                 # the field is tape, so the robot may reach 10 cm past the side and far lines to get behind a ball near them; the ball must stay in, and the goal end stays strict
 ```
 
 ### 3. The model, its dependencies and SSH

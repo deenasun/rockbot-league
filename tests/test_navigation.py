@@ -208,3 +208,18 @@ def test_a_ball_too_close_to_the_far_line_for_a_straight_push_gets_an_angled_pus
     assert validate_trajectory(plan, s, 10.0, limits) == ""
     # a ball in the open needs no angle
     assert planner.push_direction(s, np.array([0.0, 0.0]), np.array([1.0, 0.0]))[1] == 0.0
+
+
+def test_on_a_tape_field_the_robot_may_reach_past_the_side_and_far_lines_but_not_the_goal_end():
+    goal = ((0.8, -0.3), (0.8, 0.3))
+    tape = Limits(overhang=0.10)
+    walls = Limits()
+    near_side = Pose2D(0.0, 0.75 - 0.08, 0.0)  # outline about 6 cm past the side line
+    assert walls.footprint_depths(near_side, goal)[0] > 0
+    assert tape.footprint_depths(near_side, goal)[0] == 0
+    near_far = Pose2D(-1.0 + 0.08, 0.0, 0.0)  # past the far end line
+    assert tape.footprint_depths(near_far, goal)[0] == 0
+    too_far = Pose2D(0.0, 0.75 + 0.02, 0.0)  # outline 15 cm past the line: more than the overhang
+    assert tape.footprint_depths(too_far, goal)[0] > 0
+    beside_goal = Pose2D(0.8 - 0.04, 0.5, 0.0)  # at the goal end, beside the posts: still strict
+    assert tape.footprint_depths(beside_goal, goal)[0] == walls.footprint_depths(beside_goal, goal)[0] > 0

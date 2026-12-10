@@ -134,12 +134,13 @@ class Limits:
     ball_radius: float = BALL_RADIUS
     plan_speed_tolerance: float = 0.1  # how far a plan may exceed the speed limits; commands are clipped anyway
     max_lateral_step: float = 0.015  # most a plan may slide sideways between two waypoints, in meters
+    overhang: float = 0.0  # how far the robot's outline may reach past the side lines and the far end line; 0 for walls (the sim), 0.10 for the lab's tape. The ball still must stay in.
     wall_scan_margin: float = 0.05  # LiDAR points this close to a field wall, or beyond it, are the wall, not obstacles
     goal_scan_margin: float = 0.08  # LiDAR points this close to the goal frame or behind its line are the goal itself, not obstacles
 
     def __post_init__(self):
-        if any(not math.isfinite(v) or v <= 0 for v in vars(self).values()):
-            raise ValueError("limits must be finite and positive")
+        if any(not math.isfinite(v) or (v <= 0 and k != "overhang") or v < 0 for k, v in vars(self).items()):
+            raise ValueError("limits must be finite and positive (overhang may be 0)")
         if min(self.field_width, self.field_height) <= 2 * (self.robot_radius + self.margin):
             raise ValueError("field is smaller than the robot footprint")
 
@@ -155,6 +156,7 @@ class Limits:
             length=self.field_width,
             width=self.field_height,
             goal_depth=self.goal_depth,
+            overhang=self.overhang if footprint else 0.0,  # the center itself stays inside the lines, where the tracker accepts it
         )
 
     def footprint_depths(self, p: Pose2D, goal=None, defender=None):
@@ -170,5 +172,6 @@ class Limits:
                 self.field_width,
                 self.field_height,
                 self.goal_depth,
+                self.overhang,
             )
         )

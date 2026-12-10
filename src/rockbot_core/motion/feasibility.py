@@ -88,19 +88,20 @@ def point_distance(polygon, points):
 
 
 def wall_clearance(
-    points, goal=None, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH
+    points, goal=None, length=FIELD_LENGTH, width=FIELD_WIDTH, goal_depth=GOAL_DEPTH, overhang=0.0
 ):
     """Return the smallest gap between the outline's corners and the walls, goal and posts. It is negative where they overlap.
 
     goal holds the two measured post positions. When it is None, the standard post positions are used.
+    `overhang` lets the outline reach that far past the side lines and the far end line, for a field marked with tape rather than walls; the goal end stays strict.
     """
     x, y = points[:, 0], points[:, 1]
     posts = POSTS if goal is None else np.asarray(goal, dtype=np.float64)
     end = float(np.mean(posts[:, 0]))
     low, high = np.sort(posts[:, 1])
     gaps = [
-        np.min(width / 2 - np.abs(y)),
-        np.min(x + length / 2),
+        np.min(width / 2 + overhang - np.abs(y)),
+        np.min(x + length / 2 + overhang),
         np.min(point_distance(points, posts)),
     ]
     beside = (y <= low) | (y >= high)
@@ -121,13 +122,14 @@ def footprint_depths(
     length=FIELD_LENGTH,
     width=FIELD_WIDTH,
     goal_depth=GOAL_DEPTH,
+    overhang=0.0,
 ):
     """Return (wall, defender): how far the outline at pose reaches into the margin around the walls and goal, and into the margin around the defender's circle. Each is 0 when clear.
 
     The path check on the real robot uses this version.
     """
     points = corners(pose)
-    wall = max(0.0, margin - wall_clearance(points, goal, length, width, goal_depth))
+    wall = max(0.0, margin - wall_clearance(points, goal, length, width, goal_depth, overhang))
     robot = 0.0
     if defender is not None:
         center = np.asarray(defender, dtype=np.float64)[:2]
