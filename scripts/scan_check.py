@@ -5,12 +5,17 @@
 
 import argparse
 import math
+import sys
+from pathlib import Path
 
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformListener
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from rockbot_core.lidar import DEAD_FRACTION  # noqa: E402
 
 
 def main():
@@ -47,7 +52,9 @@ def main():
 
     print(f"frame {scan.header.frame_id}, {count} beams, range {scan.range_min} to {scan.range_max} m")
     print(f"coverage   {coverage:.3f} rad, needs >= {2 * math.pi - 0.2:.3f}   {verdict(coverage >= 2 * math.pi - 0.2 and count >= 30)}")
-    print(f"usable     {usable / max(count, 1):.0%} (nan {nan}, inf {inf}), needs >= 90%   {verdict(usable >= 0.9 * count)}")
+    print(f"returns    {1 - nan / max(count, 1):.0%} of beams (nan {nan}), needs > {1 - DEAD_FRACTION:.0%}   {verdict(nan <= DEAD_FRACTION * count)}")
+    usable += nan  # a beam with no return is clear space
+    print(f"usable     {usable / max(count, 1):.0%} (no return {nan}, inf {inf}), needs >= 90%   {verdict(usable >= 0.9 * count)}")
     print(f"below min  {below}, needs 0   {verdict(below == 0)}")
     print(f"age        {age:.3f} s, needs 0 to 0.3   {verdict(0 <= age <= 0.3)}")
     try:

@@ -29,3 +29,11 @@ def test_one_too_close_return_is_not_a_tolerable_dropout():
     assert not scan_points(
         [-float("inf")] + [float("inf")] * 359, 0, math.pi / 180, 0.1, 4, Pose2D(0, 0, 0)
     )[1]
+
+
+def test_beams_with_no_return_are_clear_space_until_nearly_the_whole_scan_is_blank():
+    # the lab on Dec 9: the field walls sit below the LiDAR, and 28% of beams found nothing
+    lab = [1.0] * 260 + [float("nan")] * 100
+    assert scan_points(lab, 0.0, math.pi / 180, 0.1, 4.0, Pose2D(0, 0, 0))[1]
+    dead = [1.0] * 60 + [float("nan")] * 300
+    assert not scan_points(dead, 0.0, math.pi / 180, 0.1, 4.0, Pose2D(0, 0, 0))[1]
