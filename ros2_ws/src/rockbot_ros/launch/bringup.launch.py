@@ -30,6 +30,7 @@ def generate_launch_description():
         "corner_push": "false",
         "dribble": "true",
         "plain": "false",
+        "no_push_away": "true",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
         "front_camera": "false",
@@ -66,6 +67,7 @@ def generate_launch_description():
             "corner_push": ParameterValue(LaunchConfiguration("corner_push"), value_type=bool),
             "dribble": ParameterValue(LaunchConfiguration("dribble"), value_type=bool),
             "plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool),
+            "no_push_away": ParameterValue(LaunchConfiguration("no_push_away"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),

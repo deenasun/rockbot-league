@@ -27,6 +27,7 @@ class PlannerNode(ConfiguredNode):
         corner = self.declare_parameter("corner_push", False).value
         dribble = self.declare_parameter("dribble", True).value
         plain = self.declare_parameter("plain", False).value
+        no_away = self.declare_parameter("no_push_away", True).value  # kept in plain mode too: it is the one rule Jai asked for by name
         if plain:
             # the flow model as it scored on Dec 6: best of N with the post back-off, nothing added since
             finish = governor = clearing = realign = approach = corner = dribble = False
@@ -52,6 +53,7 @@ class PlannerNode(ConfiguredNode):
                 corner=corner,
                 dribble=dribble,
                 extras=not plain,
+                no_away=no_away,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

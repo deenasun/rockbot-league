@@ -14,7 +14,7 @@ from ..field import PLAN_DT, WAYPOINT_DT
 from ..geometry import integrate
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
-from .push_model import boundary_margin, predict_ball, rank, segment_twist
+from .push_model import boundary_margin, predict_ball, pushes_away, rank, segment_twist
 from .dribble import dribble_poses
 from .finish import at_line, finish_poses, finished, goal_side, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
@@ -48,6 +48,7 @@ class FlowPlanner:
         corner=False,
         dribble=False,
         extras=True,
+        no_away=False,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -88,6 +89,8 @@ class FlowPlanner:
         self.dribble = dribble
         # False ranks and checks plans as on Dec 6: no continuity, side or boundary terms, and no out-of-bounds skip
         self.extras = extras
+        # never use a plan the push model says pushes the ball away from the goal while another plan would not (see push_model.pushes_away)
+        self.no_away = no_away
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -174,10 +177,14 @@ class FlowPlanner:
                 raise ValueError("expected eight finite poses")
             order = [0]
             if len(samples) > 1:
-                order = rank(state.robot, samples, ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing, extras=self.extras)
+                order = rank(state.robot, samples, ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing, extras=self.extras, no_away=self.no_away)
             # The safety check is the slow part, so check candidates best first and stop at the first that passes.
             cap = CARRY_SPEED if carrying(state.robot, ball) else MAX_SPEED
+            pushed_away = 0
             for index in order:
+                if self.no_away and pushes_away(state.robot, [Pose2D(*p) for p in samples[index]], ball, state.goal, WAYPOINT_DT):
+                    pushed_away += 1
+                    continue  # never push the ball away from the goal (see push_model.pushes_away)
                 if self.extras and boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], ball, WAYPOINT_DT, state.goal) < 0:
                     rejection = "every plan pushes the ball out of bounds"
                     continue  # never push the ball out: it cannot be recovered, so the geometric planner, which pushes toward the goal, takes over
@@ -197,6 +204,12 @@ class FlowPlanner:
                     self.previous_poses = samples[index]
                     self._expect(state, poses)
                     return plan
+            if self.no_away and pushed_away == len(order):
+                # every sampled plan pushes the ball away from the goal: back straight off, which leaves the ball where it is, and plan again with room to go around
+                plan = self._fixed_plan(state, back_off_poses(state.robot), "backoff:away")
+                if plan is not None:
+                    return plan
+                rejection = "every plan pushes the ball away from the goal"
         except (ValueError, RuntimeError) as exc:
             rejection = str(exc) or type(exc).__name__
         self.last_rejection = rejection

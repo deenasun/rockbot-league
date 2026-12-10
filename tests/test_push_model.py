@@ -98,3 +98,18 @@ def test_without_extras_the_ranking_ignores_the_boundary_as_on_dec_6():
     stay = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi / 2, step=-0.02)])
     assert rank(start, [out, stay], ball, GOAL, 0.25)[0] == 1
     assert rank(start, [out, stay], ball, GOAL, 0.25, extras=False)[0] == 0  # pushing plans first, as before
+
+
+def test_a_plan_that_pushes_the_ball_away_from_the_goal_ranks_behind_one_that_goes_around():
+    from rockbot_core.learning.push_model import pushes_away
+
+    # IMG_1123: robot between the ball and the goal, facing the ball, so a push sends it toward the far line
+    start = Pose2D(0.0, 0.0, math.pi)
+    ball = (-CONTACT, 0.0)
+    push_away = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi)])
+    around = np.array([[0.0 - 0.02 * k, 0.04 * k, math.pi / 2] for k in range(1, 9)])  # steps aside without touching it
+    assert pushes_away(start, [Pose2D(*p) for p in push_away], ball, GOAL, 0.25)
+    assert rank(start, [push_away, around], ball, GOAL, 0.25, no_away=True)[0] == 1
+    assert rank(start, [push_away, around], ball, GOAL, 0.25, extras=False, no_away=True)[0] == 1
+    toward = Pose2D(-0.4, 0.0, 0.0)  # behind the ball pushing at the goal: not away
+    assert not pushes_away(toward, straight(toward, 0.0), (-0.4 + CONTACT, 0.0), GOAL, 0.25)

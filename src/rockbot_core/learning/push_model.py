@@ -17,6 +17,7 @@ CONTACT = ROBOT_RADIUS + BALL_RADIUS
 SLIP_BEARING = math.radians(60)  # a ball this far off the robot's heading slides off its front
 SUBSTEPS = 5  # pushes worked out between two waypoints
 POST_CLEARANCE = BALL_RADIUS + 0.02  # a ball center closer than this to a goal post is pressed against it and stops
+AWAY_TOLERANCE = 0.03  # meters: a plan that leaves the ball farther than this from the goal than it is now pushes it away
 PINNED_COST = 0.3  # extra cost for a plan that ends with the ball pressed against a post
 OUT_COST = 100.0  # a plan that pushes the ball out of bounds; it ranks behind every plan that keeps the ball in
 EDGE_ZONE = 0.08  # meters from the boundary where pushing the ball starts to cost
@@ -157,7 +158,27 @@ def plan_score(start, poses, ball, goal, dt, boundary=True):
     return float(np.linalg.norm(end - (center + normal * 0.1))) + (PINNED_COST if pinned else 0.0) + edge
 
 
-def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False, extras=True):
+def pushes_away(start, poses, ball, goal, dt):
+    """Return True if the push model says this plan touches the ball and leaves it more than AWAY_TOLERANCE farther from the goal than it is now.
+
+    The flow model learned in a sim with walls, where pushing the ball toward a wall costs nothing: it stops there and the robot works around it. On the lab's tape
+    the same push sends it out (Dec 9, IMG_1123: from the goal side the robot pushed the ball along the far line and out past the corner).
+    """
+    posts = np.asarray(goal, float)
+    center = posts.mean(axis=0)
+    tangent = posts[1] - posts[0]
+    tangent = tangent / np.linalg.norm(tangent)
+    normal = np.array([tangent[1], -tangent[0]])
+    if np.dot(normal, center - np.asarray(ball, float)) < 0:
+        normal = -normal
+    aim = center + normal * 0.1
+    end, direction, _, _ = predict_ball(start, poses, ball, dt, posts)
+    if direction is None:
+        return False
+    return float(np.linalg.norm(end - aim)) > float(np.linalg.norm(np.asarray(ball, float) - aim)) + AWAY_TOLERANCE
+
+
+def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False, extras=True, no_away=False):
     """Order candidate plans best first.
 
     Plans that push the ball come first, by plan_score plus CONTINUITY_WEIGHT times how far they stray from the previous plan, plus SIDE_COST with `side_margin` if they would
@@ -168,6 +189,15 @@ def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False, ex
     With extras=False it ranks the way it did on Dec 6, before the continuity, side and boundary terms.
     """
     plans = [[Pose2D(*p) for p in c] for c in candidates]
+    order = _rank(start, candidates, plans, ball, goal, dt, previous, side_margin, extras)
+    if not no_away:
+        return order
+    # a plan that pushes the ball away from the goal goes behind every other plan, including ones that do not touch the ball; the flow planner then skips them entirely
+    away = {i for i in order if pushes_away(start, plans[i], ball, goal, dt)}
+    return [i for i in order if i not in away] + [i for i in order if i in away]
+
+
+def _rank(start, candidates, plans, ball, goal, dt, previous, side_margin, extras):
     if not extras:
         # the Dec 6 ranking that scored on Lemon: pushing plans by where the ball ends, the rest closest to the previous plan
         scores = [plan_score(start, plan, ball, goal, dt, boundary=False) for plan in plans]
