@@ -12,7 +12,7 @@ from ..field import WAYPOINT_DT
 from ..types import Pose2D, State, Trajectory
 from .features import state_to_features
 from .push_model import FRONT_CONE, SIDE_REACH, rank, side_contact
-from .finish import at_line, finish_poses, finished, hold_poses
+from .finish import at_line, finish_poses, finished, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
 from .recovery import BACK_SECONDS, StuckRecovery, back_off_poses, clear_poses
 
@@ -58,6 +58,7 @@ class FlowPlanner:
         # Push a held ball the last stretch into the goal and stop once all of it is a margin past the line (see finish).
         self.finish = finish
         self.guard_until = -math.inf
+        self.leave_until = -math.inf
         # Walk each flow plan's path at a smooth, capped speed instead of the sampled plan's own (see governor).
         self.governor = governor
         # Step away from a ball beside the robot when every sampled plan would slap it with the side of the guide (see recovery.clear_poses).
@@ -85,6 +86,11 @@ class FlowPlanner:
         if self.finish:
             if state.stamp < self.guard_until:
                 poses, name = back_off_poses(state.robot), "guard"
+            elif state.stamp < self.leave_until or should_leave_goal(state.robot, state.ball, state.goal):
+                # parked at the goal with the ball back on the field: back straight out before planning
+                poses, name = back_off_poses(state.robot), "leave"
+                if state.stamp >= self.leave_until:
+                    self.leave_until = state.stamp + BACK_SECONDS
             elif finished(state.ball, state.goal):
                 poses, name = hold_poses(state.robot), "scored"
             else:

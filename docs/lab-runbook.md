@@ -115,11 +115,12 @@ The planner status starts with what is driving:
 | `clear` | The ball is beside the robot, and every sampled plan would slap it with the side of the guide. The robot steps about 15 cm straight away from it, then lines up again. |
 | `finish` | The ball is against the robot's front within 20 cm of the line, and the robot is pushing it until the whole ball is 3 cm past the line. |
 | `scored` | The whole ball is in. The robot holds still until the ball is moved out. |
+| `leave` | The robot is parked at the goal and the ball is back on the field behind it. It backs straight out 20 cm at a time, since every plan that turns it around at the posts fails the safety check, then plans again. Put the ball back at least 35 cm from the robot. |
 | `guard` | The ball reached the goal line on the robot's front, but no push in stays between the posts. Turning would drag the ball back out with the V guide, so the robot backs straight off 20 cm and tries again. |
 | `backoff` | The ball was pinned against a post for 3 s; the robot backs up 20 cm to try again. |
 | `geometric:...` | Every flow plan failed the safety check, and the geometric planner took over. |
 
-To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored` and `guard`), `stuck_recovery:=false`, `side_clearing:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`.
+To turn one of these off, add it after the `--`: `finish_push:=false` (turns off `finish`, `scored`, `guard` and `leave`), `stuck_recovery:=false`, `side_clearing:=false`, `steady_speed:=false` (the sampled plan's own speed) or `flow_candidates:=1`.
 
 ## When something goes wrong
 

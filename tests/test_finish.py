@@ -99,3 +99,14 @@ def test_a_ball_at_the_line_against_the_front_counts_as_at_the_line():
     assert not at_line(away, (1.0, 0.0), GOAL)  # the robot is not touching it
     early = Pose2D(0.6, 0.0, 0.0)
     assert not at_line(early, held(early), GOAL)  # still well short of the line
+
+
+def test_a_robot_parked_at_the_goal_backs_out_once_the_ball_is_put_back_on_the_field():
+    from rockbot_core.learning.finish import should_leave_goal
+
+    parked = Pose2D(0.95, 0.0, 0.0)  # right after a goal, nose into the net
+    assert should_leave_goal(parked, (0.0, 0.2), GOAL)
+    assert not should_leave_goal(parked, (1.08, 0.0), GOAL)  # ball still in the goal
+    assert not should_leave_goal(parked, (0.75, 0.0), GOAL)  # ball close behind: backing up would hit it
+    lining_up = Pose2D(0.5, 0.0, 0.0)
+    assert not should_leave_goal(lining_up, (0.65, 0.0), GOAL)  # behind the ball, away from the goal: just play

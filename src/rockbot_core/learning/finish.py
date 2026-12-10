@@ -153,6 +153,23 @@ def should_finish(robot, ball, goal):
     return finish_poses(robot, ball, goal) is not None
 
 
+LEAVE_ZONE = 0.30  # a robot center this close to the goal line, or past it, is parked at the goal
+LEAVE_BALL_DISTANCE = 0.35  # the ball must be at least this far from the robot for it to back out
+
+
+def should_leave_goal(robot, ball, goal):
+    """Return True if the robot is parked at the goal and the ball is back out on the field behind it.
+
+    After a goal the robot sits at the mouth with its outline inside the safety margin around the posts, and every plan that turns it around reaches further in, so all of them
+    were rejected on Lemon (Dec 9) when the ball was put back on the field. Backing straight out only moves the outline out of the margin, which the safety check allows.
+    """
+    robot_depth, robot_along = depth_and_along((robot.x, robot.y), goal)
+    ball_depth, _ = depth_and_along(ball, goal)
+    near = robot_depth > -LEAVE_ZONE and abs(robot_along) < mouth(goal)[3] / 2 + 0.2
+    far = math.hypot(ball[0] - robot.x, ball[1] - robot.y) > LEAVE_BALL_DISTANCE  # a ball close behind would be hit by backing up
+    return near and far and ball_depth < robot_depth - 0.05
+
+
 def hold_poses(robot):
     """Eight poses that keep the robot where it is."""
     return np.array([(robot.x, robot.y, robot.theta)] * 8)
