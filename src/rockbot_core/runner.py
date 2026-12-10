@@ -46,6 +46,13 @@ class Pilot:
 
     def act(self, state, scan=None):
         core = from_field_state(state)
+        if scan is not None and not isinstance(scan, Scan):
+            points, valid = scan_points(
+                scan, 0, 2 * np.pi / len(scan), 0.12, 3.5, Pose2D(LIDAR_X, 0, 0)
+            )
+            scan = Scan(state.time, points, valid)
+        if scan is not None and scan.valid and core.valid and core.finite() and hasattr(self.planner, "see"):
+            self.planner.see(scan.points, core.robot, scan.stamp, core.goal)  # a planner that plans around what the LiDAR sees
         if (
             core.valid
             and core.finite()
@@ -55,11 +62,6 @@ class Pilot:
             )
         ):
             self.replan(state)
-        if scan is not None and not isinstance(scan, Scan):
-            points, valid = scan_points(
-                scan, 0, 2 * np.pi / len(scan), 0.12, 3.5, Pose2D(LIDAR_X, 0, 0)
-            )
-            scan = Scan(state.time, points, valid)
         command = self.navigator.step(core, self.trajectory, scan, state.time)
         return (command.linear, command.angular), self.waypoints
 

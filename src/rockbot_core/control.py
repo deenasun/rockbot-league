@@ -35,6 +35,9 @@ def sample_trajectory(plan, elapsed):
     return pose, v, w
 
 
+ESCAPE = 0.005  # meters: a robot already too close to an obstacle moves only along paths that stay within this of its present distance from it, or farther
+
+
 def fresh(stamp, now, timeout):
     return math.isfinite(stamp) and math.isfinite(now) and 0 <= now - stamp <= timeout
 
@@ -224,13 +227,20 @@ class Navigator:
         inflation = limits.robot_radius + limits.margin + limits.max_linear * (now - scan.stamp)
         c, s = math.cos(r.theta), math.sin(r.theta)
 
-        def obstructed(pose):
+        def gap(pose):
+            if not len(hits):
+                return math.inf
             dx, dy = pose.x - r.x, pose.y - r.y
             in_base = (c * dx + s * dy, -s * dx + c * dy)
-            return len(hits) and np.any(np.linalg.norm(hits - in_base, axis=1) <= inflation)
+            return float(np.min(np.linalg.norm(hits - in_base, axis=1)))
 
-        if obstructed(r):
-            return self._stop("obstacle at robot footprint", now)
+        # A robot already closer than `inflation` to something (it was put beside the robot, or came out of one of the LiDAR's blind spots) may still move,
+        # as long as it gets no closer: on Lemon (Dec 9, IMG_1128) a robot next to a water bottle refused every command, backing away included, for 20 s.
+        limit = min(inflation, gap(r) - ESCAPE)
+
+        def obstructed(pose):
+            return gap(pose) <= limit
+
         # Check points every 0.05 s along the path, not only the waypoints, so an obstacle between two waypoints is caught.
         elapsed = now - plan.stamp
         for t in np.arange(elapsed, 2.001, 0.05):

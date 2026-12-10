@@ -223,3 +223,13 @@ def test_on_a_tape_field_the_robot_may_reach_past_the_side_and_far_lines_but_not
     assert tape.footprint_depths(too_far, goal)[0] > 0
     beside_goal = Pose2D(0.8 - 0.04, 0.5, 0.0)  # at the goal end, beside the posts: still strict
     assert tape.footprint_depths(beside_goal, goal)[0] == walls.footprint_depths(beside_goal, goal)[0] > 0
+
+
+def test_a_robot_already_too_close_may_back_away_but_not_drive_closer():
+    # added by me
+    # IMG_1128: next to a water bottle, the robot refused every command, backing away included
+    s = state()
+    away = Trajectory(s.stamp, s.robot, tuple(Pose2D(s.robot.x - 0.02 * i, s.robot.y, 0.0) for i in range(1, 9)))
+    bottle = Scan(10.0, ((0.1, 0.0),))  # 10 cm ahead, inside the stop distance
+    assert Navigator(Limits()).step(s, away, bottle, 10.0).linear < 0
+    assert Navigator(Limits()).step(s, straight(), bottle, 10.0).linear == 0

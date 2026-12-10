@@ -18,6 +18,7 @@ from .push_model import boundary_margin, predict_ball, pushes_away, rank, segmen
 from .dribble import dribble_poses
 from .finish import at_line, finish_poses, finished, goal_side, hold_poses, should_leave_goal
 from .governor import CARRY_SPEED, MAX_SPEED, carrying, retime
+from .obstacles import Detour, ObstacleMemory, blocked, lane_blocked
 from .recovery import BACK_SECONDS, MISS_REACH, ORBIT_RADIUS, REALIGN_SECONDS, StuckRecovery, back_off_poses, missed, orbit_poses, realign_poses
 
 
@@ -111,11 +112,26 @@ class FlowPlanner:
         # never use a plan the push model says pushes the ball away from the goal while another plan would not (see push_model.pushes_away)
         self.no_away = no_away
         self.orbit_direction = None
+        self.memory = ObstacleMemory()
+        self.detour = Detour()
+        self.points = np.empty((0, 2))
+
+    def see(self, hits, robot, stamp, goal):
+        """Take a LiDAR scan, as points (forward, left) in the robot's frame from where it stood at `stamp`, so plans keep clear of what it shows."""
+        self.memory.add(hits, robot, stamp, goal, self.limits)
+
+    def _reject(self, plan, state):
+        """The navigator's checks on `plan`, plus the one it makes against the LiDAR: a rejection, or an empty string when the plan passes."""
+        rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+        if not rejection and blocked(plan, self.points, self.limits):
+            rejection = "obstacle on planned path"
+        return rejection
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
             raise ValueError("valid finite state required")
         self.plans += 1
+        self.points = self.memory.current(state.stamp)
         surprise, seen = self._front_check(state)
         if self.recovery is not None and self.recovery.update(state):
             plan = Trajectory(
@@ -125,7 +141,7 @@ class FlowPlanner:
                 planner="backoff",
                 frame=state.frame,
             )
-            rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+            rejection = self._reject(plan, state)
             if not rejection:
                 self.last_rejection = ""
                 self.previous_poses = None
@@ -151,7 +167,7 @@ class FlowPlanner:
                 plan = Trajectory(
                     state.stamp, state.robot, tuple(Pose2D(*p) for p in poses), planner=name, frame=state.frame
                 )
-                rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+                rejection = self._reject(plan, state)
                 if not rejection:
                     self.last_rejection = ""
                     self.previous_poses = None
@@ -177,6 +193,13 @@ class FlowPlanner:
         just_lost = state.stamp - self.last_carry < MISS_WINDOW and missed(state.robot, state.ball)
         stuck_beside = self._stuck_beside(state)
         slip = surprise == "slip"
+        if lane_blocked(state.ball, state.goal, self.points, self.limits):
+            # something on the field stands in the ball's way to the goal: push it past in the clear direction nearest the goal, which the flow model, never trained with obstacles, does not do; the detour loops around the ball itself, so it goes before the orbit, whose spot behind the ball would fight its own
+            plan = self.detour.plan(state, self.points, self.limits, lambda plan: validate_trajectory(plan, state, state.stamp, self.limits))
+            if plan is not None:
+                self.last_rejection = ""
+                self.previous_poses = None
+                return plan
         if self.no_away:
             plan = self._orbit(state)
             if plan is not None:
@@ -225,7 +248,7 @@ class FlowPlanner:
                     planner="flow",
                     frame=state.frame,
                 )
-                rejection = validate_trajectory(plan, state, state.stamp, self.limits)
+                rejection = self._reject(plan, state)
                 if not rejection:
                     self.last_rejection = ""
                     self.previous_poses = samples[index]
@@ -239,6 +262,13 @@ class FlowPlanner:
                 rejection = "every plan pushes the ball away from the goal"
         except (ValueError, RuntimeError) as exc:
             rejection = str(exc) or type(exc).__name__
+        if len(self.points):
+            # something on the field (a water bottle in IMG_1128) blocks every plan above: go around it, or push the ball past it in the clear direction nearest the goal
+            plan = self.detour.plan(state, self.points, self.limits, lambda plan: validate_trajectory(plan, state, state.stamp, self.limits))
+            if plan is not None:
+                self.last_rejection = rejection
+                self.previous_poses = None
+                return plan
         self.last_rejection = rejection
         self.fallbacks += 1
         self.previous_poses = None
@@ -323,7 +353,7 @@ class FlowPlanner:
         plan = self.fallback.plan(state)
         if not plan.planner.startswith(("geometric:approach", "geometric:align", "geometric:push")):
             return None  # no route either: let the flow model try
-        if validate_trajectory(plan, state, state.stamp, self.limits):
+        if self._reject(plan, state):
             return None
         self.last_rejection = ""
         self.previous_poses = None
@@ -348,7 +378,7 @@ class FlowPlanner:
             # lined up and pushing ("geometric:push"), or no route around the ball: the flow model plans from here
             self.approaching = False
             return None
-        if validate_trajectory(plan, state, state.stamp, self.limits):
+        if self._reject(plan, state):
             return None
         self.last_rejection = ""
         self.previous_poses = None
@@ -392,7 +422,7 @@ class FlowPlanner:
     def _fixed_plan(self, state, poses, name):
         """A plan from fixed poses if it passes the safety check, otherwise None."""
         plan = Trajectory(state.stamp, state.robot, tuple(Pose2D(*p) for p in poses), planner=name, frame=state.frame)
-        if validate_trajectory(plan, state, state.stamp, self.limits):
+        if self._reject(plan, state):
             return None
         self.last_rejection = ""
         self.previous_poses = None

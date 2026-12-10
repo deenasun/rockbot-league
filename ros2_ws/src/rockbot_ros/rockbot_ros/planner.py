@@ -1,13 +1,18 @@
 import time
 
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from rockbot_interfaces.msg import GameState, TimedTrajectory
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from rockbot_core.control import fresh
+from rockbot_core.lidar import scan_points
 from rockbot_core.planning import GeometricPlanner
 
 from .common import ConfiguredNode, run
-from .conversions import plan_to_msg, state_from_msg
+from .conversions import plan_to_msg, planar_transform, seconds, state_from_msg
 
 
 class PlannerNode(ConfiguredNode):
@@ -64,10 +69,37 @@ class PlannerNode(ConfiguredNode):
         self.pub = self.create_publisher(TimedTrajectory, "trajectory", 1)
         self.status = self.create_publisher(String, "planner_status", 1)
         self.create_subscription(GameState, "state", self.on_state, 1)
+        if self.declare_parameter("see_obstacles", True).value and hasattr(self.planner, "see"):
+            # the same scan the navigator stops for, so the planner can plan around it (see rockbot_core.learning.obstacles)
+            self.base_frame = self.declare_parameter("base_frame", "base_link").value
+            self.tf_buffer = Buffer()
+            self.tf_listener = TransformListener(self.tf_buffer, self)
+            self.create_subscription(LaserScan, "scan", self.on_scan, qos_profile_sensor_data)
         self.create_timer(0.2, self.tick)
 
     def on_state(self, msg):
         self.state = state_from_msg(msg)
+
+    def on_scan(self, msg):
+        s = self.state
+        if s is None or not s.valid or not s.finite():
+            return
+        try:
+            transform = self.tf_buffer.lookup_transform(
+                self.base_frame, msg.header.frame_id, Time.from_msg(msg.header.stamp)
+            )
+            points, valid = scan_points(
+                msg.ranges,
+                msg.angle_min,
+                msg.angle_increment,
+                msg.range_min,
+                msg.range_max,
+                planar_transform(transform.transform),
+            )
+        except (TransformException, ValueError):
+            return
+        if valid:
+            self.planner.see(points, s.robot, seconds(msg.header.stamp), s.goal)
 
     def tick(self):
         now = self.get_clock().now().nanoseconds * 1e-9
