@@ -89,3 +89,12 @@ def test_the_goal_mouth_is_not_out_of_bounds():
     start = Pose2D(0.7, 0.0, 0.0)
     poses = [Pose2D(*p) for p in [[p.x, p.y, p.theta] for p in straight(start, 0.0)]]
     assert boundary_margin(start, poses, (0.7 + CONTACT, 0.0), 0.25, GOAL) > 0
+
+
+def test_without_extras_the_ranking_ignores_the_boundary_as_on_dec_6():
+    start = Pose2D(-0.2, 0.45, math.pi / 2)
+    ball = (-0.2, 0.45 + CONTACT)
+    out = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi / 2)])
+    stay = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi / 2, step=-0.02)])
+    assert rank(start, [out, stay], ball, GOAL, 0.25)[0] == 1
+    assert rank(start, [out, stay], ball, GOAL, 0.25, extras=False)[0] == 0  # pushing plans first, as before

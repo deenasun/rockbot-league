@@ -44,6 +44,7 @@ class FlowPlanner:
         approach=False,
         corner=False,
         dribble=False,
+        extras=True,
     ):
         if (limits.field_width, limits.field_height) != (2.0, 1.5):
             raise ValueError("flow policy requires a centered 2.0 by 1.5 m field")
@@ -78,6 +79,8 @@ class FlowPlanner:
         self.corner = corner
         # Carry a ball held in the V toward the goal along gentle arcs (see dribble).
         self.dribble = dribble
+        # False ranks and checks plans as on Dec 6: no continuity, side or boundary terms, and no out-of-bounds skip
+        self.extras = extras
 
     def plan(self, state: State) -> Trajectory:
         if not state.valid or not state.finite():
@@ -155,11 +158,11 @@ class FlowPlanner:
                 raise ValueError("expected eight finite poses")
             order = [0]
             if len(samples) > 1:
-                order = rank(state.robot, samples, state.ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing)
+                order = rank(state.robot, samples, state.ball, state.goal, WAYPOINT_DT, self.previous_poses, side_margin=self.clearing, extras=self.extras)
             # The safety check is the slow part, so check candidates best first and stop at the first that passes.
             cap = CARRY_SPEED if carrying(state.robot, state.ball) else MAX_SPEED
             for index in order:
-                if boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], state.ball, WAYPOINT_DT, state.goal) < 0:
+                if self.extras and boundary_margin(state.robot, [Pose2D(*p) for p in samples[index]], state.ball, WAYPOINT_DT, state.goal) < 0:
                     rejection = "every plan pushes the ball out of bounds"
                     continue  # never push the ball out: it cannot be recovered, so the geometric planner, which pushes toward the goal, takes over
                 poses = samples[index]

@@ -26,6 +26,10 @@ class PlannerNode(ConfiguredNode):
         approach = self.declare_parameter("geometric_approach", False).value
         corner = self.declare_parameter("corner_push", False).value
         dribble = self.declare_parameter("dribble", True).value
+        plain = self.declare_parameter("plain", False).value
+        if plain:
+            # the flow model as it scored on Dec 6: best of N with the post back-off, nothing added since
+            finish = governor = clearing = realign = approach = corner = dribble = False
         if kind == "flow":
             import torch
 
@@ -47,6 +51,7 @@ class PlannerNode(ConfiguredNode):
                 approach=approach,
                 corner=corner,
                 dribble=dribble,
+                extras=not plain,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

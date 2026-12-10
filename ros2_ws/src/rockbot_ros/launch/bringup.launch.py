@@ -29,6 +29,7 @@ def generate_launch_description():
         "geometric_approach": "false",
         "corner_push": "false",
         "dribble": "true",
+        "plain": "false",
         "output_dir": "data/episodes",
         "robot_name": "unassigned",
     }
@@ -43,7 +44,7 @@ def generate_launch_description():
     ]
     nodes = []
     extras = {
-        "state_tracker": {},
+        "state_tracker": {"plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool)},
         "planner": {
             "planner_kind": LaunchConfiguration("planner_kind"),
             "checkpoint": LaunchConfiguration("checkpoint"),
@@ -57,6 +58,7 @@ def generate_launch_description():
             "geometric_approach": ParameterValue(LaunchConfiguration("geometric_approach"), value_type=bool),
             "corner_push": ParameterValue(LaunchConfiguration("corner_push"), value_type=bool),
             "dribble": ParameterValue(LaunchConfiguration("dribble"), value_type=bool),
+            "plain": ParameterValue(LaunchConfiguration("plain"), value_type=bool),
         },
         "navigator": {
             "base_frame": LaunchConfiguration("base_frame"),

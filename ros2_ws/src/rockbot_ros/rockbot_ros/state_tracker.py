@@ -22,7 +22,9 @@ class StateTrackerNode(ConfiguredNode):
         super().__init__("state_tracker")
         # the last full field measurement, kept beside the field config, stands in when a corner tag stays hidden
         saved_field = os.path.join(os.path.dirname(self.config_path), "field_measurement.local.json")
-        self.tracker, self.bridge = Tracker(self.cfg, saved_field), CvBridge()
+        # plain:=true goes back to taking each camera fix of the robot as it is, as on Dec 6, instead of blending it with odometry
+        smooth = not self.declare_parameter("plain", False).value
+        self.tracker, self.bridge = Tracker(self.cfg, saved_field, smooth=smooth), CvBridge()
         self.pub = self.create_publisher(GameState, "state", 1)
         self.create_subscription(Image, "image", self.on_image, qos_profile_sensor_data)
         self.create_subscription(Odometry, "odom", self.on_odometry, qos_profile_sensor_data)

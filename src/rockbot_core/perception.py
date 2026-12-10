@@ -101,7 +101,7 @@ class Tracker:
     Pass `update` the time the image was taken. Pass `predict` the time you want an estimate for. The odometry and IMU updates take the robot's own forward speed in m/s and turning rate in rad/s, not an odometry position, which would be in a different coordinate frame.
     """
 
-    def __init__(self, config, saved_field=None):
+    def __init__(self, config, saved_field=None, smooth=True):
         """`saved_field` is a JSON file that keeps the last full field measurement, for a session where a corner tag stays hidden."""
         from .config import limits_from_config
         from .estimation import Estimator
@@ -112,7 +112,7 @@ class Tracker:
         self.detector = cv2.aruco.ArucoDetector(
             cv2.aruco.getPredefinedDictionary(dictionary), detector_parameters()
         )
-        self.estimator = Estimator(limits_from_config(config), config["field"]["frame"])
+        self.estimator = Estimator(limits_from_config(config), config["field"]["frame"], smooth=smooth)
         self.reset()
 
     def reset(self):

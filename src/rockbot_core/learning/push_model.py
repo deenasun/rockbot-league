@@ -129,7 +129,7 @@ def _room(ball, mouth_low, mouth_high):
     return min(half_y - abs(y), x + half_x, end)
 
 
-def plan_score(start, poses, ball, goal, dt):
+def plan_score(start, poses, ball, goal, dt, boundary=True):
     """Lower is better: how far the predicted ball ends from a point 10 cm inside the goal mouth.
 
     A ball sent across the goal line outside the posts costs 10, and one left pressed against a post costs PINNED_COST more. Returns None when the plan never pushes the ball, because then the push model has nothing to say.
@@ -146,16 +146,18 @@ def plan_score(start, poses, ball, goal, dt):
     end, direction, _, pinned = predict_ball(start, poses, ball, dt, posts)
     if direction is None:
         return None
-    room = boundary_margin(start, poses, ball, dt, goal)
-    if room < 0:
-        return OUT_COST
-    edge = EDGE_COST * max(0.0, EDGE_ZONE - room) / EDGE_ZONE
+    edge = 0.0
+    if boundary:
+        room = boundary_margin(start, poses, ball, dt, goal)
+        if room < 0:
+            return OUT_COST
+        edge = EDGE_COST * max(0.0, EDGE_ZONE - room) / EDGE_ZONE
     if np.dot(end - center, normal) > 0 and abs(np.dot(end - center, tangent)) > width / 2 - BALL_RADIUS:
         return 10.0
     return float(np.linalg.norm(end - (center + normal * 0.1))) + (PINNED_COST if pinned else 0.0) + edge
 
 
-def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False):
+def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False, extras=True):
     """Order candidate plans best first.
 
     Plans that push the ball come first, by plan_score plus CONTINUITY_WEIGHT times how far they stray from the previous plan, plus SIDE_COST with `side_margin` if they would
@@ -163,8 +165,18 @@ def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False):
     fast and slow plans; with `side_margin`, slapping ones go after the rest of these. Without a previous plan they keep their sampled order.
     The first version ranked every slapping plan last and made the robot circle the ball more on Lemon (Dec 9); this one only nudges.
     Plans that would push the ball out of bounds go after everything else: on tape, unlike the sim's walls, an out-of-bounds ball cannot be recovered.
+    With extras=False it ranks the way it did on Dec 6, before the continuity, side and boundary terms.
     """
     plans = [[Pose2D(*p) for p in c] for c in candidates]
+    if not extras:
+        # the Dec 6 ranking that scored on Lemon: pushing plans by where the ball ends, the rest closest to the previous plan
+        scores = [plan_score(start, plan, ball, goal, dt, boundary=False) for plan in plans]
+        touching = sorted((i for i, s in enumerate(scores) if s is not None), key=lambda i: scores[i])
+        rest = [i for i, s in enumerate(scores) if s is None]
+        if previous is not None:
+            last = np.asarray(previous, float)[:, :2]
+            rest.sort(key=lambda i: np.linalg.norm(np.asarray(candidates[i])[:, :2] - last))
+        return touching + rest
     scores = [plan_score(start, plan, ball, goal, dt) for plan in plans]
     slaps = [side_contact(start, plan, ball, dt) if side_margin else False for plan in plans]
     stray = [0.0] * len(candidates)
