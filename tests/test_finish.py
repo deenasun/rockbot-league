@@ -110,3 +110,12 @@ def test_a_robot_parked_at_the_goal_backs_out_once_the_ball_is_put_back_on_the_f
     assert not should_leave_goal(parked, (0.75, 0.0), GOAL)  # ball close behind: backing up would hit it
     lining_up = Pose2D(0.5, 0.0, 0.0)
     assert not should_leave_goal(lining_up, (0.65, 0.0), GOAL)  # behind the ball, away from the goal: just play
+
+
+def test_goal_side_is_negative_behind_the_ball_and_positive_between_it_and_the_goal():
+    from rockbot_core.learning.finish import goal_side
+
+    ball = (0.0, 0.0)
+    assert goal_side(Pose2D(-0.3, 0.0, 0.0), ball, GOAL) < -0.25  # behind the ball: a push goes toward the goal
+    assert goal_side(Pose2D(0.3, 0.05, math.pi), ball, GOAL) > 0.25  # IMG_1301: between the ball and the goal, facing the ball
+    assert abs(goal_side(Pose2D(0.0, 0.3, 0.0), ball, GOAL)) < 0.05  # level with it, off to the side

@@ -153,6 +153,18 @@ def should_finish(robot, ball, goal):
     return finish_poses(robot, ball, goal) is not None
 
 
+def goal_side(robot, ball, goal):
+    """How far the robot is past the ball toward the goal, in meters: negative when it is behind the ball, where a push goes toward the goal.
+
+    Measured along the line from the ball to a point 10 cm inside the goal mouth, the same aim the geometric planner uses.
+    """
+    center, _, normal, _ = mouth(goal)
+    aim = center + normal * (BALL_RADIUS + 0.1)
+    toward = aim - np.asarray(ball, float)
+    toward = toward / max(float(np.linalg.norm(toward)), 1e-9)
+    return float(np.dot(np.array([robot.x, robot.y]) - ball, toward))
+
+
 LEAVE_ZONE = 0.30  # a robot center this close to the goal line, or past it, is parked at the goal
 LEAVE_BALL_DISTANCE = 0.35  # the ball must be at least this far from the robot for it to back out
 

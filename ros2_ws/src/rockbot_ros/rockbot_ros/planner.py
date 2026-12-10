@@ -23,6 +23,7 @@ class PlannerNode(ConfiguredNode):
         governor = self.declare_parameter("steady_speed", True).value
         clearing = self.declare_parameter("side_margin", False).value
         realign = self.declare_parameter("realign", True).value
+        approach = self.declare_parameter("geometric_approach", False).value
         if kind == "flow":
             import torch
 
@@ -41,6 +42,7 @@ class PlannerNode(ConfiguredNode):
                 governor=governor,
                 clearing=clearing,
                 realign=realign,
+                approach=approach,
             )
         elif kind == "geometric":
             self.planner = GeometricPlanner(self.limits, ball_radius=self.cfg["ball"]["radius"])

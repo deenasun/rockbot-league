@@ -68,3 +68,24 @@ def test_closing_in_on_a_ball_beside_the_robot_counts_as_a_side_slap():
     ahead = (0.3, 0.0)
     straight = [Pose2D(0.03 * k, 0.0, 0.0) for k in range(1, 9)]
     assert not side_contact(robot, straight, ahead, 0.25)  # a ball met by the inside of the V is a push, not a slap
+
+
+def test_a_push_that_sends_the_ball_out_of_bounds_ranks_behind_plans_that_do_not_touch_it():
+    from rockbot_core.learning.push_model import OUT_COST, boundary_margin
+
+    # ball near the left side line (y = 0.75), robot behind it pointing out of bounds
+    start = Pose2D(-0.2, 0.45, math.pi / 2)
+    ball = (-0.2, 0.45 + CONTACT)
+    out = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi / 2)])
+    stay = np.array([[p.x, p.y, p.theta] for p in straight(start, math.pi / 2, step=-0.02)])  # backs away, never touches
+    assert boundary_margin(start, [Pose2D(*p) for p in out], ball, 0.25, GOAL) < 0
+    assert plan_score(start, [Pose2D(*p) for p in out], ball, GOAL, 0.25) == OUT_COST
+    assert rank(start, [out, stay], ball, GOAL, 0.25)[0] == 1
+
+
+def test_the_goal_mouth_is_not_out_of_bounds():
+    from rockbot_core.learning.push_model import boundary_margin
+
+    start = Pose2D(0.7, 0.0, 0.0)
+    poses = [Pose2D(*p) for p in [[p.x, p.y, p.theta] for p in straight(start, 0.0)]]
+    assert boundary_margin(start, poses, (0.7 + CONTACT, 0.0), 0.25, GOAL) > 0

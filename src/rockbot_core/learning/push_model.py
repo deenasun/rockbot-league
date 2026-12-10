@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from ..field import BALL_RADIUS, ROBOT_RADIUS
+from ..field import BALL_RADIUS, FIELD_LENGTH, FIELD_WIDTH, ROBOT_RADIUS
 from ..geometry import integrate, wrap
 from ..types import Pose2D
 
@@ -18,6 +18,9 @@ SLIP_BEARING = math.radians(60)  # a ball this far off the robot's heading slide
 SUBSTEPS = 5  # pushes worked out between two waypoints
 POST_CLEARANCE = BALL_RADIUS + 0.02  # a ball center closer than this to a goal post is pressed against it and stops
 PINNED_COST = 0.3  # extra cost for a plan that ends with the ball pressed against a post
+OUT_COST = 100.0  # a plan that pushes the ball out of bounds; it ranks behind every plan that keeps the ball in
+EDGE_ZONE = 0.08  # meters from the boundary where pushing the ball starts to cost
+EDGE_COST = 0.5  # cost of pushing the ball right up to the boundary, falling to 0 at EDGE_ZONE
 FRONT_CONE = math.radians(35)  # the V guide's mouth: a ball within this of the nose is met by the inside of the V
 SIDE_REACH = 0.19  # robot center to ball center at which the outside of a wing or the body touches the ball beside the robot
 SIDE_BEARING = (math.radians(45), math.radians(100))  # clearly outside the V's mouth and not behind the robot
@@ -97,6 +100,35 @@ def side_contact(start, poses, ball, dt, horizon=SIDE_HORIZON):
     return False
 
 
+def boundary_margin(start, poses, ball, dt, goal):
+    """The least room, in meters, between the pushed ball's edge and the field boundary along the plan; negative means the plan pushes it out.
+
+    The lab field is tape on the floor, not walls (Dec 9): a ball pushed out is gone for good, while one inside can always be planned around again. The goal mouth is not boundary.
+    """
+    ball = np.asarray(ball, float)
+    posts = np.asarray(goal, float)
+    mouth_low, mouth_high = sorted(posts[:, 1])
+    least = _room(ball, mouth_low, mouth_high)
+    previous = start
+    for pose in poses:
+        v, w = segment_twist(previous, pose, dt)
+        for k in range(1, SUBSTEPS + 1):
+            pushed, _ = push(integrate(previous, v, w, k * dt / SUBSTEPS), ball)
+            if len(posts) and np.min(np.linalg.norm(posts - pushed, axis=1)) < POST_CLEARANCE:
+                return least  # pinned on a post: it goes no further
+            ball = pushed
+            least = min(least, _room(ball, mouth_low, mouth_high))
+        previous = pose
+    return least
+
+
+def _room(ball, mouth_low, mouth_high):
+    x, y = ball
+    half_x, half_y = FIELD_LENGTH / 2 - BALL_RADIUS, FIELD_WIDTH / 2 - BALL_RADIUS
+    end = half_x - x if not (x > 0 and mouth_low < y < mouth_high) else math.inf  # the goal end, except in front of the mouth
+    return min(half_y - abs(y), x + half_x, end)
+
+
 def plan_score(start, poses, ball, goal, dt):
     """Lower is better: how far the predicted ball ends from a point 10 cm inside the goal mouth.
 
@@ -114,9 +146,13 @@ def plan_score(start, poses, ball, goal, dt):
     end, direction, _, pinned = predict_ball(start, poses, ball, dt, posts)
     if direction is None:
         return None
+    room = boundary_margin(start, poses, ball, dt, goal)
+    if room < 0:
+        return OUT_COST
+    edge = EDGE_COST * max(0.0, EDGE_ZONE - room) / EDGE_ZONE
     if np.dot(end - center, normal) > 0 and abs(np.dot(end - center, tangent)) > width / 2 - BALL_RADIUS:
         return 10.0
-    return float(np.linalg.norm(end - (center + normal * 0.1))) + (PINNED_COST if pinned else 0.0)
+    return float(np.linalg.norm(end - (center + normal * 0.1))) + (PINNED_COST if pinned else 0.0) + edge
 
 
 def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False):
@@ -126,6 +162,7 @@ def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False):
     slap the ball with the side of the guide. The others follow, closest to the previous plan first, so the robot does not switch between ways around the ball or between
     fast and slow plans; with `side_margin`, slapping ones go after the rest of these. Without a previous plan they keep their sampled order.
     The first version ranked every slapping plan last and made the robot circle the ball more on Lemon (Dec 9); this one only nudges.
+    Plans that would push the ball out of bounds go after everything else: on tape, unlike the sim's walls, an out-of-bounds ball cannot be recovered.
     """
     plans = [[Pose2D(*p) for p in c] for c in candidates]
     scores = [plan_score(start, plan, ball, goal, dt) for plan in plans]
@@ -136,10 +173,12 @@ def rank(start, candidates, ball, goal, dt, previous=None, side_margin=False):
         # the previous plan is one replan (about one waypoint) old, so compare each candidate against it shifted one waypoint on
         shifted = np.vstack([previous[1:], previous[-1:]])
         stray = [float(np.mean(np.linalg.norm(np.asarray(c)[:, :2] - shifted, axis=1))) for c in candidates]
-    touching = sorted((i for i in range(len(candidates)) if scores[i] is not None),
+    out = [i for i in range(len(candidates)) if scores[i] is not None and scores[i] >= OUT_COST]
+    touching = sorted((i for i in range(len(candidates)) if scores[i] is not None and scores[i] < OUT_COST),
                       key=lambda i: scores[i] + CONTINUITY_WEIGHT * stray[i] + (SIDE_COST if slaps[i] else 0.0))
     rest = [i for i in range(len(candidates)) if scores[i] is None]
     if previous is not None:
         rest.sort(key=lambda i: stray[i])
     rest.sort(key=lambda i: slaps[i])  # stable: keeps the closeness order within each group
-    return touching + rest
+    # pushing the ball out of bounds loses it for good, so any plan that keeps it in, even one that does not touch it, goes first
+    return touching + rest + out

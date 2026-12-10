@@ -185,3 +185,18 @@ def test_a_wobbling_tag_is_smoothed_and_a_glitch_is_dropped():
         est.update_odometry(t + 0.05 * k, 0.0, 0.0)
         est.observe(t + 0.05 * k, robot=Pose2D(0.4, 0.0, 0.0))
     assert est.predict(t + 0.05 * RELOCK_AFTER).robot.x == 0.4
+
+
+def test_a_tag_heading_off_the_direction_of_travel_is_measured():
+    import math as m
+
+    from rockbot_core.estimation import Estimator
+
+    est = Estimator(Limits(ball_prediction_timeout=5.0))
+    est.observe(0.0, robot=Pose2D(0.0, 0.0, 0.0), ball=(0.5, 0.0), goal=((1.0, -0.2), (1.0, 0.2)))
+    # the robot drives along +x at 0.15 m/s, but its tag reports a heading 0.4 rad to the left
+    for k in range(1, 30):
+        t = 0.05 * k
+        est.update_odometry(t, 0.15, 0.0)
+        est.observe(t, robot=Pose2D(0.15 * t, 0.0, 0.4))
+    assert est.heading_error is not None and abs(est.heading_error + 0.4) < 0.05

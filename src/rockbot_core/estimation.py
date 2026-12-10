@@ -28,6 +28,10 @@ HEADING_GAIN = 0.25  # the same for heading, which the tag measures worse and th
 GLITCH_DISTANCE = 0.12  # a fix this far from the prediction is a tag glitch
 GLITCH_ANGLE = 0.5  # radians; likewise for heading
 RELOCK_AFTER = 3  # glitch-sized fixes in a row, agreeing with each other, mean the robot really moved there
+TRACK_SPEED = 0.06  # m/s forward, and
+TRACK_TURN = 0.25  # rad/s turning at most, count as driving straight for the heading check
+TRACK_SECONDS = 1.0
+TRACK_DISTANCE = 0.06  # meters the tag must move before its direction of travel counts
 ROBOT_SHADOW_RADIUS = 0.12  # the robot as a cylinder this wide, for working out what it hides from the camera
 
 
@@ -56,6 +60,8 @@ class Estimator:
         self.robot = self.ball = self.goal = self.defender = None
         self.camera_robot = None  # the last raw camera fix, kept for training data
         self.glitches = []
+        self.track = []  # recent raw fixes while driving straight, for heading_error
+        self.heading_error = None  # how far the tag's heading is off the direction the robot drives, in radians; None until measured
         self.robot_stamp = self.ball_stamp = -1.0
         self.ball_velocity = np.zeros(2)
         self.guide_offset = None
@@ -111,8 +117,28 @@ class Estimator:
             self.goal = tuple(map(tuple, goal))
         self.defender = None if defender is None else tuple(defender)
 
+    def _check_heading(self, stamp, robot):
+        """While the robot drives straight forward, compare the tag's heading with the direction the tag moves, and keep a running estimate of the difference.
+
+        A wrong tags.mounting_yaw makes the robot think the ball sits in the middle of the V when it is on a corner, and push off-line (Lemon, Dec 9: IMG_1302, IMG_1111).
+        """
+        velocity = self._velocity(stamp)
+        if velocity is None or velocity[0] < TRACK_SPEED or abs(velocity[1]) > TRACK_TURN:
+            self.track = []
+            return
+        self.track = [row for row in self.track if row[0] >= stamp - TRACK_SECONDS] + [(stamp, robot)]
+        first = self.track[0][1]
+        dx, dy = robot.x - first.x, robot.y - first.y
+        if math.hypot(dx, dy) < TRACK_DISTANCE:
+            return
+        heading = math.atan2(sum(math.sin(r.theta) for _, r in self.track), sum(math.cos(r.theta) for _, r in self.track))
+        error = wrap(math.atan2(dy, dx) - heading)
+        self.heading_error = error if self.heading_error is None else wrap(self.heading_error + 0.2 * wrap(error - self.heading_error))
+        self.track = [self.track[-1]]
+
     def _observe_robot(self, stamp, robot):
         """Blend a camera fix of the robot with the odometry prediction, or drop it as a glitch."""
+        self._check_heading(stamp, robot)
         predicted = None
         if self.smooth and self.robot is not None and fresh(self.robot_stamp, stamp, self.limits.robot_prediction_timeout):
             predicted = self._dead_reckon(stamp)

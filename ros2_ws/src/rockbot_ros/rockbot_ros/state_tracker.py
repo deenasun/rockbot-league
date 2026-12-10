@@ -1,5 +1,6 @@
 """Publish the game state from the overhead camera, filling short gaps with the robot's odometry and IMU."""
 
+import math
 import os
 
 import cv2
@@ -72,6 +73,13 @@ class StateTrackerNode(ConfiguredNode):
         if state.reason != self.last_reason:
             self.get_logger().info(state.reason or "field tracking valid")
             self.last_reason = state.reason
+        error = self.tracker.estimator.heading_error
+        if error is not None and abs(error) > math.radians(15):
+            self.get_logger().warning(
+                f"the robot tag's heading is {math.degrees(error):+.0f} degrees off the direction the robot drives: "
+                "run scripts/tag_offset_check.py in preview and set tags.mounting_yaw",
+                throttle_duration_sec=5.0,
+            )
 
 
 def main(args=None):
