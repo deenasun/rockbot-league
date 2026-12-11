@@ -1,6 +1,4 @@
-Dec. 7
-
-field.local.yaml
+Dec. 10
 ```
 field:
   width: 2.0
@@ -44,11 +42,11 @@ tags:
   dictionary: DICT_5X5_50
   robot_id: 6
   defender_id: null
-  robot_height: 0.155
+  robot_height: 0.218
   mounting_yaw: 0.0
   offset_xy:
-  - -0.026
-  - -0.055
+  - -0.034
+  - -0.09
 ball:
   lower:
   - 138
@@ -60,7 +58,7 @@ ball:
   - 255
   min_area: 30.0
   min_circularity: 0.45
-  radius: 0.05
+  radius: 0.04
 goal:
   lower:
   - 36
@@ -85,10 +83,15 @@ limits:
   ball_prediction_timeout: 8.0
   plan_speed_tolerance: 0.35
   max_lateral_step: 0.04
+  scan_timeout: 0.5
+  state_timeout: 0.5
+  overhang: 0.10
 ```
 
 Terminal 1:
+git checkout lemon-scores-dec9
 source scripts/lab_env.sh
+pkill -u "$USER" -f usb_cam; pkill -u "$USER" -f rqt_image_view
 bash scripts/lab_session.sh lemon -- planner_kind:=flow checkpoint:="$PWD/models/flow-v1.pt"
 
 Terminal 2:
